@@ -190,6 +190,10 @@ export function ProfilePage() {
             <span className="flex-1 text-[14px]">Divulgar um evento</span>
             <ArrowUpRight size={14} className="text-mute" />
           </Link>
+          <Link to="/curados" className="flex w-full items-center gap-3 px-4 py-3.5 text-left">
+            <ShieldCheck size={16} className="text-mute" />
+            <span className="flex-1 text-[14px]">Lugares curados</span>
+          </Link>
           <FeedbackButton path="/perfil" row />
           <ScreenDiag />
           {sync?.curator && <Link to="/testes" className="flex items-center gap-3 px-4 py-3.5">

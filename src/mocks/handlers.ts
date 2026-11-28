@@ -18,6 +18,7 @@ import { moderationRules } from './llmPrompt'
 import { adoptSnaps, rememberPlace, snapsFor } from './gplaces'
 import { centerOf, discoverForRequest, discoverForTaste, limits } from '../lib/gdiscover'
 import { snapOf } from '../lib/places'
+import { curationState } from '../lib/curation'
 
 const uid = (p: string) => `${p}-${Math.random().toString(36).slice(2, 9)}`
 // a API roda dentro do app: sem atraso artificial (era resto da fase de protótipo e somava ~0,3 s em cada tela)
@@ -96,10 +97,14 @@ function tallyOf(votes: Vote[], ids: string[]): VoteTally[] {
 const CURATED_OK = 55
 const live = (p: Place) => !(p.eventDate && isPast({ date: p.eventDate }))
 function rankLayered(c: Criteria, profile: Profile | null | undefined, exclude = new Set<string>(), n = 3) {
-  const cur = rank(places.filter((p) => isCurated(p) && live(p) && !exclude.has(p.id)), c, profile)
+  // recuradoria: curadoria vencida (12+ meses sem revisão) perde o peso de "curado" e vai pra camada de reserva;
+  // o que um curador marcou como piorou/fechou não é recomendado
+  const fresh = (p: Place) => isCurated(p) && curationState(p) !== 'vencida'
+  const ok = (p: Place) => !p.curationOff && !exclude.has(p.id)
+  const cur = rank(places.filter((p) => fresh(p) && live(p) && ok(p)), c, profile)
   const good = cur.filter((r) => r.match >= CURATED_OK)
   if (good.length >= n) return good.slice(0, n)
-  const base = rank(places.filter((p) => !isCurated(p) && !exclude.has(p.id)), c, profile)
+  const base = rank(places.filter((p) => !fresh(p) && ok(p)), c, profile)
   return [...good, ...[...cur.filter((r) => r.match < CURATED_OK), ...base].sort((a, b) => b.score - a.score)].slice(0, n)
 }
 
@@ -261,7 +266,7 @@ export const handlers = [
     const near = (p: Place) => kmTo(profile, p)
     // uma lista só, dentro dos 5 km prometidos na tela: curadoria da comunidade dá vantagem, mas não passa por cima da distância
     const taste = new Set(profile?.niches ?? [])
-    const curated = rank(places.filter((p) => isCurated(p) && p.kind !== 'evento' && (near(p) ?? 0) <= 5), c, profile).filter((r) => r.match >= 35)
+    const curated = rank(places.filter((p) => isCurated(p) && !p.curationOff && p.kind !== 'evento' && (near(p) ?? 0) <= 5), c, profile).filter((r) => r.match >= 35)
     const base = rank(places.filter((p) => p.curation === 'base' && (near(p) ?? 99) <= 5 && p.niches.some((n) => taste.has(n))), c, profile)
     const all = [...curated.map((r) => ({ r, s: r.score + 1 - (near(r.place) ?? 4) * 0.7 })), ...base.map((r) => ({ r, s: r.score - (near(r.place) ?? 5) * 0.7 }))]
     let out = all.sort((a, b) => b.s - a.s).map((x) => x.r).slice(0, 10)

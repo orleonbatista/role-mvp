@@ -394,6 +394,10 @@ export interface GlobalStats {
 /* ---------- catálogo comunitário de lugares ---------- */
 export const pushCommunityPlace = (p: import('../lib/types').Place, comment: string) =>
   call<{ ok: boolean; status: 'ok' | 'revisao'; motivo?: string; existing?: boolean }>('POST', '/api/places', { place: snapOf(p), comment, lat: p.lat, lng: p.lng }, { timeout: 12000 })
+export interface CurationMeta { at: number; verdict?: 'mantem' | 'mudou' | 'piorou' | 'fechou'; note?: string; n: number; by?: string }
+export const curationMeta = () => call<Record<string, CurationMeta>>('GET', '/api/places/curation', undefined, { timeout: 5000 })
+export const curationLog = (id: string) => call<{ verdict: string; note: string | null; at: number; by: string }[]>('GET', `/api/places/${encodeURIComponent(id)}/curation`, undefined, { timeout: 5000 })
+export const recurate = (id: string, verdict: 'mantem' | 'mudou' | 'piorou' | 'fechou', note?: string) => call<{ ok: boolean; at: number }>('POST', `/api/places/${encodeURIComponent(id)}/recurate`, { verdict, note })
 export const communityPlaces = () => call<unknown[]>('GET', '/api/places', undefined, { timeout: 3500 })
 export interface PlaceReview { place: unknown[]; comment: string; status: 'ok' | 'revisao' | 'recusado'; motivo?: string; at: number; uses: number }
 export const placesForReview = () => call<PlaceReview[]>('GET', '/api/places/review', undefined, { admin: true })

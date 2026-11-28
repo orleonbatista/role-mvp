@@ -31,6 +31,9 @@ export async function loadGooglePlaces() {
   // catálogo comunitário do backend (quando no ar): o que alguém já sugeriu aparece sem chamar o Google
   const remote = await import('./remote').then((m) => m.communityPlaces()).catch(() => null)
   if (remote) adoptSnaps(remote, 500)
+  // recuradoria: data da última revisão e veredito (piorou/fechou sai das recomendações)
+  const meta = await import('./remote').then((m) => m.curationMeta()).catch(() => null)
+  if (meta) (await import('../lib/curation')).applyCuration(meta)
 }
 /** resumos dos lugares do Google entre estes ids (para mandar junto no link / backend) */
 /** resumos dos lugares da comunidade entre estes ids (o outro aparelho pode não tê-los) */

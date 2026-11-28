@@ -43,6 +43,9 @@ db.exec(`
     id TEXT PRIMARY KEY, snap TEXT NOT NULL, comment TEXT, status TEXT NOT NULL DEFAULT 'ok', motivo TEXT,
     device TEXT NOT NULL, at INTEGER NOT NULL, uses INTEGER NOT NULL DEFAULT 1, lat REAL, lng REAL, coords_at INTEGER, reviewed_at INTEGER
   );
+  -- recuradoria: cada revisão de um lugar curado (o serviço muda com o tempo; a curadoria vence em 12 meses)
+  CREATE TABLE IF NOT EXISTS curation_log (id TEXT PRIMARY KEY, place_id TEXT NOT NULL, device TEXT NOT NULL, verdict TEXT NOT NULL, note TEXT, at INTEGER NOT NULL);
+  CREATE INDEX IF NOT EXISTS ix_curation_place ON curation_log(place_id, at);
   CREATE TABLE IF NOT EXISTS feedback (id TEXT PRIMARY KEY, device TEXT NOT NULL, data TEXT NOT NULL, at INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS leads (id TEXT PRIMARY KEY, device TEXT NOT NULL, data TEXT NOT NULL, at INTEGER NOT NULL);
   -- base regional (OpenStreetMap, ODbL): carregada quando alguém se cadastra numa região ainda não coberta
@@ -848,6 +851,33 @@ export function handleApi(method, path, req, body) {
   if (method === 'GET' && path === '/api/places') {
     q.expireCoords.run(now - 30 * 86_400_000)
     return ok(q.okPlaces.all().map((r) => parse(r.snap)))
+  }
+  // quando cada lugar curado foi curado/revisado por último, e o último veredito (vale pros da comunidade e os do app)
+  if (method === 'GET' && path === '/api/places/curation') {
+    const out = {}
+    for (const r of db.prepare("SELECT id, at, reviewed_at FROM places WHERE status = 'ok'").all()) out[r.id] = { at: r.at, n: 0 }
+    for (const r of db.prepare(`SELECT l.place_id id, l.verdict, l.note, l.at, l.device, (SELECT COUNT(*) FROM curation_log x WHERE x.place_id = l.place_id) n
+        FROM curation_log l WHERE l.at = (SELECT MAX(at) FROM curation_log y WHERE y.place_id = l.place_id)`).all()) {
+      out[r.id] = { at: r.at, verdict: r.verdict, note: r.note ?? undefined, n: r.n, by: userName(r.device) ?? 'curador' }
+    }
+    return ok(out)
+  }
+  // recurar: curador revisita o lugar. mantem = renova por 12 meses; mudou = renova com observação;
+  // piorou/fechou = sai da curadoria (lugar da comunidade vira recusado; do catálogo do app fica marcado e some das listas)
+  if ((m = path.match(/^\/api\/places\/([^/]+)\/recurate$/)) && write) {
+    if (!isCurator(req)) return bad('curador', 403)
+    if (!RE.place.test(m[1])) return bad('place')
+    const verdict = ['mantem', 'mudou', 'piorou', 'fechou'].includes(body.verdict) ? body.verdict : null
+    if (!verdict) return bad('verdict')
+    const note = str(body.note, 200).trim() || null
+    db.prepare('INSERT INTO curation_log (id, place_id, device, verdict, note, at) VALUES (?, ?, ?, ?, ?, ?)').run(`c-${randomBytes(6).toString('hex')}`, m[1], device, verdict, note, now)
+    if (verdict === 'piorou' || verdict === 'fechou') q.setPlace.run('recusado', now, m[1])
+    else db.prepare('UPDATE places SET reviewed_at = ? WHERE id = ?').run(now, m[1])
+    return ok({ ok: true, at: now, verdict })
+  }
+  if ((m = path.match(/^\/api\/places\/([^/]+)\/curation$/)) && method === 'GET') {
+    if (!RE.place.test(m[1])) return bad('place')
+    return ok(db.prepare('SELECT verdict, note, at, device FROM curation_log WHERE place_id = ? ORDER BY at DESC LIMIT 10').all(m[1]).map((r) => ({ verdict: r.verdict, note: r.note, at: r.at, by: userName(r.device) ?? 'curador' })))
   }
   if (method === 'GET' && path === '/api/places/review') {
     if (!isCurator(req)) return bad('admin', 401)

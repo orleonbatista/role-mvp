@@ -53,6 +53,10 @@ export interface Place {
   source?: 'google' | 'osm'
   /** 'base' = lugar real ainda sem curadoria (a IA usa como reserva, não aparece no feed) */
   curation?: 'base'
+  /** recuradoria: quando foi curado/revisado por último e o último veredito (vem do servidor) */
+  curatedAt?: number
+  /** curador revisou e o lugar piorou ou fechou: sai das recomendações */
+  curationOff?: 'piorou' | 'fechou'
   mapsUrl?: string
   lat?: number
   lng?: number

@@ -1,3 +1,5 @@
+import { RecurateSheet } from './Curated'
+import { ageLabel, curationState, STATE_LABEL, useCurationMeta } from '../lib/curation'
 import { SaveToList } from './Social'
 import { ShareToTurmaSheet } from './Turmas'
 import { PlacePhoto } from '../ui/PlacePhoto'
@@ -11,7 +13,7 @@ import { ReportButton } from './Report'
 import { VenueSection } from './Venue'
 import { useQuery } from '@tanstack/react-query'
 import { placeReviews } from '../mocks/remote'
-import { ChevronLeft, Clock, MapPin, Megaphone, MessageCircle, Phone, Share2, Star, Ticket, Users } from 'lucide-react'
+import { ChevronLeft, Clock, MapPin, Megaphone, MessageCircle, Phone, Share2, Star, Ticket, Users, ShieldCheck } from 'lucide-react'
 import { Link } from 'react-router'
 import { PromoteSheet } from './PromoteSheet'
 import { StorySheet } from './StorySheet'
@@ -33,6 +35,8 @@ export function PlacePage() {
   const [sp] = useSearchParams()
   const sync = useSync().data
   const [toTurma, setToTurma] = useState(false)
+  const [recur, setRecur] = useState(false)
+  useCurationMeta()
   const [light, setLight] = useState<{ items: LightItem[]; at: number } | null>(null) // foto aberta na moldura
   const groupN = Number(sp.get('n')) || undefined
   const community = useQuery({ queryKey: ['place-reviews', id], queryFn: () => placeReviews(id), staleTime: 30_000 })
@@ -201,13 +205,22 @@ export function PlacePage() {
           <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-3">
             <SaveToList place={place} />
             <button onClick={() => { setToTurma(true); track('place_to_turma_open', {}) }} className="hit flex items-center gap-2 text-[13px] text-mute underline-offset-4 hover:underline"><Users size={15} />Mandar pra turma</button>
+            {/* lugar curado: há quanto tempo foi revisado; curador recura daqui (a curadoria vence em 12 meses) */}
+            {!base && place.kind !== 'evento' && (
+              <span className="flex items-center gap-2 text-[13px] text-mute">
+                <ShieldCheck size={15} className={curationState(place) === 'em-dia' ? 'text-accent' : 'text-amber-200'} />
+                {place.curationOff ? 'Saiu da curadoria' : `${STATE_LABEL[curationState(place)]} · ${place.curatedAt ? 'revisado' : 'curado'} ${ageLabel(place.curatedAt)}`}
+                {sync?.curator && <button onClick={() => setRecur(true)} className="font-medium text-accent">Recurar</button>}
+              </span>
+            )}
             {/* curadoria direto daqui (antes só pelo menu do Perfil); curador vê como ação principal */}
-            <Link to={`/indicar?id=${encodeURIComponent(place.id)}`} onClick={() => track('curate_from_place', { id: place.id })}
+            {base && <Link to={`/indicar?id=${encodeURIComponent(place.id)}`} onClick={() => track('curate_from_place', { id: place.id })}
               className={cx('hit flex items-center gap-2 text-[13px] underline-offset-4 hover:underline', sync?.curator ? 'font-medium text-accent' : 'text-mute')}>
-              <Star size={15} />{sync?.curator ? 'Curar este lugar' : base ? 'Indicar pro rolê' : 'Avaliar / curar'}
-            </Link>
+              <Star size={15} />{sync?.curator ? 'Curar este lugar' : 'Indicar pro rolê'}
+            </Link>}
           </div>
           <ShareToTurmaSheet place={place} open={toTurma} onClose={() => setToTurma(false)} />
+          <RecurateSheet place={recur ? place : null} onClose={() => setRecur(false)} />
           <Lightbox items={light?.items ?? []} start={light ? light.at : null} onClose={() => setLight(null)} />
           {place.kind !== 'evento' && <VenueSection place={place} />}
 

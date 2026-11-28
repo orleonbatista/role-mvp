@@ -86,7 +86,7 @@ export function Home() {
       </div>
 
       <section className="mt-9">
-        <SectionTitle aside={<span className="text-xs text-faint">seu gosto · até 5 km</span>}>Pra você</SectionTitle>
+        <SectionTitle aside={<Link to="/curados" className="text-xs text-accent">ver só os curados →</Link>}>Pra você</SectionTitle>
         {forYou.isLoading && <p className="mb-3 px-5 text-[12px] text-faint">Buscando lugares abertos perto de você que combinam com seu gosto…</p>}
         {!forYou.isLoading && googleLimits.basic && <p className="mb-3 px-5 text-[12px] text-amber-300/90">Este celular chegou ao limite de buscas de hoje no Google. Mostrando o que já conhecemos; amanhã volta ao normal.</p>}
         {!forYou.isLoading && forYou.data?.some((r) => r.place.source === 'osm') && <p className="mb-3 px-5 text-[12px] text-faint">Alguns lugares vêm do OpenStreetMap (dados © colaboradores do OpenStreetMap) enquanto o Google não responde.</p>}
