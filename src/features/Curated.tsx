@@ -1,3 +1,4 @@
+import { ReviewDetailsInput, detailsPayload, emptyDetails } from './ReviewDetails'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
@@ -153,16 +154,17 @@ export function RecurateSheet({ place, onClose }: { place: Place | null; onClose
 export function RatePlaceSheet({ place, onClose }: { place: Place | null; onClose: () => void }) {
   const [verdict, setVerdict] = useState<'amei' | 'ok' | 'nao-curti' | null>(null)
   const [note, setNote] = useState('')
+  const [det, setDet] = useState(emptyDetails)
   const create = useCreateReview()
   const qc = useQueryClient()
   const toast = useToast()
   const send = async () => {
     if (!place || !verdict) return
-    const r = await create.mutateAsync({ placeId: place.id, went: true, verdict, note: note.trim() }).catch(() => null)
+    const r = await create.mutateAsync({ placeId: place.id, went: true, verdict, note: note.trim(), ...detailsPayload(det) }).catch(() => null)
     track('place_rated', { verdict, ok: !!r })
     if (!r) { toast('Não deu agora'); return }
     celebrate({ kind: 'check', title: 'Avaliação enviada', text: 'Vira a nota da comunidade' })
-    setVerdict(null); setNote(''); onClose()
+    setVerdict(null); setNote(''); setDet(emptyDetails()); onClose()
     qc.invalidateQueries({ queryKey: ['place-reviews', place.id] }); qc.invalidateQueries({ queryKey: ['place', place.id] })
   }
   return (
@@ -178,6 +180,7 @@ export function RatePlaceSheet({ place, onClose }: { place: Place | null; onClos
               </button>
             ))}
           </div>
+          {verdict && <ReviewDetailsInput value={det} onChange={setDet} />}
           <textarea value={note} onChange={(e) => setNote(e.target.value.slice(0, 300))} rows={3} placeholder="Conta pra galera (opcional)" aria-label="Comentário"
             className="mt-3 w-full resize-none rounded-[16px] border border-line bg-white/[0.03] p-3 text-[14px] outline-none focus:border-accent" />
           <Button size="lg" className="mt-3 w-full" disabled={!verdict || create.isPending} onClick={send}>{create.isPending ? 'Enviando…' : 'Enviar avaliação'}</Button>

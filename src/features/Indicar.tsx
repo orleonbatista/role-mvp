@@ -1,3 +1,4 @@
+import { ReviewDetailsInput, detailsPayload, emptyDetails } from './ReviewDetails'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
@@ -40,6 +41,7 @@ export function IndicarPage() {
   const [sending, setSending] = useState(false)
   // quem cura foi lá: a curadoria já leva a avaliação junto (antes o lugar curado aparecia como "ninguém avaliou")
   const [verdict, setVerdict] = useState<'amei' | 'ok' | null>(null)
+  const [det, setDet] = useState(emptyDetails)
   const review = useCreateReview()
   const curator = !!useSync().data?.curator
   const maxShots = curator ? 10 : 3
@@ -84,7 +86,7 @@ export function IndicarPage() {
     setSending(true)
     const r = await confirmCommunityPlace(final, comment.trim()).catch(() => null)
     // avaliação de quem curou: vira a nota da comunidade do lugar (só se a curadoria foi aceita)
-    if (verdict && r && r.status !== 'revisao') await review.mutateAsync({ placeId: final.id, went: true, verdict, note: comment.trim() }).catch(() => null)
+    if (verdict && r && r.status !== 'revisao') await review.mutateAsync({ placeId: final.id, went: true, verdict, note: comment.trim(), ...detailsPayload(det) }).catch(() => null)
     let sent = 0
     for (const d of shots) { try { if ((await uploadPlacePhoto(final.id, d))?.ok) sent++ } catch { /* segue */ } }
     setSending(false)
@@ -182,6 +184,7 @@ export function IndicarPage() {
                 </button>
               ))}
             </div>
+            {verdict && <ReviewDetailsInput value={det} onChange={setDet} />}
             <p className="mt-1.5 text-[11px] text-faint">Vira a primeira avaliação do lugar na comunidade. Não curtiu? Então não é pra curadoria: <Link to={`/lugar/${picked.id}`} className="text-accent">avalie pela página do lugar</Link>.</p>
 
             <p className="mb-2 mt-5 text-[11px] uppercase tracking-[0.14em] text-mute">Como é? (a IA marca pra você)</p>

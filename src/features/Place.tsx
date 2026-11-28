@@ -1,3 +1,4 @@
+import { ReviewMeta, AspectSummary } from './ReviewDetails'
 import { RatePlaceSheet, RecurateSheet } from './Curated'
 import { curatedLabel, curationState, STATE_LABEL, useCurationMeta } from '../lib/curation'
 import { SaveToList } from './Social'
@@ -229,10 +230,12 @@ export function PlacePage() {
           <h2 className="mb-3 mt-9 text-[13px] uppercase tracking-[0.14em] text-mute">Quem foi</h2>
           <div className="grid gap-2.5">
             {!data && <Skeleton className="h-24" />}
+            {cr && <AspectSummary aspects={cr.aspects} again={cr.again} />}
             {data?.myReviews.map((r) => (
               <div key={r.id} className="rounded-[20px] border border-accent/30 bg-accent/[0.05] p-4">
                 <p className="text-xs text-accent">Você · {r.verdict ? VERDICT_LABEL[r.verdict] : 'não foi'} · {timeAgo(r.createdAt)}</p>
                 {r.note && <p className="mt-1.5 text-[14px]">{r.note}</p>}
+                <ReviewMeta score={cr?.items.find((x) => x.mine)?.score} aspects={r.aspects} again={r.again} with={r.with} />
               </div>
             ))}
             {cr?.items.filter((r) => !r.mine).map((r, i) => (
@@ -244,6 +247,7 @@ export function PlacePage() {
                   {r.note && <ReportButton kind="review" id={r.id} />}
                 </div>
                 {r.note && <p className="mt-2 text-[14px] text-ink/85">{r.note}</p>}
+                <ReviewMeta score={r.score} aspects={r.aspects} again={r.again} with={r.with} />
               </motion.div>
             ))}
             {data && !data.myReviews.length && !data.reviews.length && !cr?.items.length && (

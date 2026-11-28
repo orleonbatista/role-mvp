@@ -1,3 +1,4 @@
+import { ReviewDetailsInput, detailsPayload, emptyDetails } from './ReviewDetails'
 import { celebrate, StarBurst } from '../ui/Celebrate'
 import { useProfile } from '../lib/api'
 import { VERDICT_LABEL } from '../lib/labels'
@@ -30,6 +31,7 @@ export function ReviewPage() {
   const [went, setWent] = useState<boolean | null>(null)
   const [placeId, setPlaceId] = useState<string>()
   const [verdict, setVerdict] = useState<Verdict>()
+  const [det, setDet] = useState(emptyDetails)
   const [note, setNote] = useState('')
   const [credited, setCredited] = useState<Person | null | undefined>(undefined)
   const [story, setStory] = useState<StoryCard | null>(null)
@@ -41,7 +43,7 @@ export function ReviewPage() {
 
   async function submit() {
     if (!placeId || went === null) return
-    const res = await create.mutateAsync({ requestId: id, placeId, went, verdict: went ? verdict : undefined, note })
+    const res = await create.mutateAsync({ requestId: id, placeId, went, verdict: went ? verdict : undefined, note, ...(went ? detailsPayload(det) : {}) })
     track('review_saved', { went, verdict, credited: !!res.credited })
     try { localStorage.setItem(`role.reviewed.${id}`, '1') } catch { /* */ }
     setCredited(res.credited)
@@ -114,6 +116,7 @@ export function ReviewPage() {
           <AnimatePresence>
             {went !== null && (
               <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.4, ease }}>
+                {went && verdict && <ReviewDetailsInput value={det} onChange={setDet} />}
                 <p className="mb-3 mt-8 text-[13px] uppercase tracking-[0.14em] text-mute">Uma linha pro diário (opcional)</p>
                 <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} placeholder={went ? 'o que fez valer (ou não)…' : 'o que aconteceu…'}
                   className="w-full rounded-[20px] border border-line bg-surface p-4 text-[15px] outline-none transition-colors placeholder:text-faint focus:border-accent/50" />

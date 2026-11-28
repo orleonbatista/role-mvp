@@ -136,6 +136,9 @@ if (!db.prepare("SELECT 1 FROM pragma_table_info('groups') WHERE name = 'visibil
 if (!db.prepare("SELECT 1 FROM pragma_table_info('group_members') WHERE name = 'role'").get()) db.exec('ALTER TABLE group_members ADD COLUMN role TEXT')
 if (!db.prepare("SELECT 1 FROM pragma_table_info('groups') WHERE name = 'invite'").get()) db.exec('ALTER TABLE groups ADD COLUMN invite TEXT')
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS ix_groups_invite ON groups(invite) WHERE invite IS NOT NULL')
+// avaliação detalhada: nota por item (1–5) e extras (voltaria? com quem foi)
+if (!db.prepare("SELECT 1 FROM pragma_table_info('reviews') WHERE name = 'aspects'").get()) db.exec('ALTER TABLE reviews ADD COLUMN aspects TEXT')
+if (!db.prepare("SELECT 1 FROM pragma_table_info('reviews') WHERE name = 'extra'").get()) db.exec('ALTER TABLE reviews ADD COLUMN extra TEXT')
 if (!db.prepare("SELECT 1 FROM pragma_table_info('group_messages') WHERE name = 'ref'").get()) db.exec('ALTER TABLE group_messages ADD COLUMN ref TEXT')
 if (!db.prepare("SELECT 1 FROM pragma_table_info('inbox') WHERE name = 'actor'").get()) db.exec('ALTER TABLE inbox ADD COLUMN actor TEXT')
 if (!db.prepare("SELECT 1 FROM pragma_table_info('requests') WHERE name = 'review_notified'").get()) db.exec('ALTER TABLE requests ADD COLUMN review_notified INTEGER')
@@ -417,6 +420,18 @@ export function purgeGoogleSnaps() {
 /* ---------- pessoas: perfil, avaliações, turmas ---------- */
 const NICHES = new Set(['jazz', 'listening', 'eletronica', 'drinks', 'boteco', 'gastronomia', 'ao-ar-livre', 'samba', 'rock', 'indie', 'cafe'])
 const VERDICT_SCORE = { amei: 10, ok: 7, 'nao-curti': 3 }
+const ASPECTS = ['atendimento', 'ambiente', 'comida', 'bebida', 'custo']
+const OCCASIONS_R = ['amigos', 'date', 'aniversario', 'trabalho', 'familia', 'solo']
+function cleanAspects(a) {
+  if (!a || typeof a !== 'object') return null
+  const out = Object.fromEntries(ASPECTS.map((k) => [k, Math.round(Number(a[k]))]).filter(([, v]) => v >= 1 && v <= 5))
+  return Object.keys(out).length ? out : null
+}
+/** nota individual 0–10: média dos itens (×2) quando a pessoa deu nota por item; senão, pelo veredito */
+const reviewScore = (verdict, aspects) => {
+  const v = aspects ? Object.values(aspects) : []
+  return v.length ? Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 2 * 10) / 10 : VERDICT_SCORE[verdict]
+}
 const RE_GROUP = /^t-[a-z0-9]{10}$/
 const qp = {
   getUser: db.prepare('SELECT * FROM users WHERE device = ?'),
@@ -425,10 +440,10 @@ const qp = {
   byGoogle: db.prepare('SELECT * FROM users WHERE google_sub = ?'),
   linkGoogle: db.prepare('UPDATE users SET google_sub = ?, email = ? WHERE device = ?'),
   insBare: db.prepare('INSERT INTO users (device, data, consent_at, created_at, updated_at, google_sub, email) VALUES (?, ?, 0, ?, ?, ?, ?)'),
-  insReview: db.prepare(`INSERT OR REPLACE INTO reviews (id, device, place_id, request_id, verdict, note, name, hue, place, status, motivo, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
-  placeReviews: db.prepare(`SELECT id, device, verdict, note, name, hue, status, at FROM reviews WHERE place_id = ? AND (status = 'ok' OR device = ?) ORDER BY at DESC LIMIT 40`),
+  insReview: db.prepare(`INSERT OR REPLACE INTO reviews (id, device, place_id, request_id, verdict, note, name, hue, place, status, motivo, at, aspects, extra) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+  placeReviews: db.prepare(`SELECT id, device, verdict, note, name, hue, status, at, aspects, extra FROM reviews WHERE place_id = ? AND (status = 'ok' OR device = ?) ORDER BY at DESC LIMIT 40`),
   myReviews: db.prepare('SELECT id, place_id, request_id, verdict, note, place, at FROM reviews WHERE device = ? ORDER BY at'),
-  ratings: db.prepare(`SELECT place_id, verdict, COUNT(*) AS n FROM reviews WHERE status = 'ok' GROUP BY place_id, verdict`),
+  ratings: db.prepare(`SELECT place_id, verdict, aspects FROM reviews WHERE status = 'ok'`),
   getGroup: db.prepare('SELECT * FROM groups WHERE id = ?'),
   insGroup: db.prepare('INSERT INTO groups (id, name, owner_device, created_at, updated_at) VALUES (?, ?, ?, ?, ?)'),
   touchGroup: db.prepare('UPDATE groups SET updated_at = ? WHERE id = ?'),
@@ -481,7 +496,9 @@ export function insertReview(body, device, verdict) {
   const sp = snap(body.place)
   const name = userName(device) || str(body.name, 40) || 'Alguém'
   qp.insReview.run(id, device, placeId, rid, body.verdict, str(body.note, 400), name || 'Alguém', int(body.hue, 82), sp ? JSON.stringify(sp) : null,
-    verdict.ok ? 'ok' : 'revisao', verdict.motivo || null, int(body.at, Date.now()))
+    verdict.ok ? 'ok' : 'revisao', verdict.motivo || null, int(body.at, Date.now()),
+    (() => { const a = cleanAspects(body.aspects); return a ? JSON.stringify(a) : null })(),
+    (() => { const e = { again: typeof body.again === 'boolean' ? body.again : undefined, with: OCCASIONS_R.includes(body.with) ? body.with : undefined }; return e.again !== undefined || e.with ? JSON.stringify(e) : null })())
   return ok({ ok: true, status: verdict.ok ? 'ok' : 'revisao' })
 }
 
@@ -809,12 +826,17 @@ function handlePeople(method, path, body, device, now) {
     if (!RE.place.test(m[1])) return bad('place')
     const rows = qp.placeReviews.all(m[1], device)
     const okRows = rows.filter((r) => r.status === 'ok')
-    const score = okRows.length ? Math.round((okRows.reduce((a, r) => a + VERDICT_SCORE[r.verdict], 0) / okRows.length) * 10) / 10 : null
-    return ok({ score, count: okRows.length, items: rows.map((r) => ({ id: r.id, name: r.name, hue: r.hue, verdict: r.verdict, note: r.note, at: r.at, mine: r.device === device, pending: r.status !== 'ok', pid: pseudo(r.device) })) })
+    const items = rows.map((r) => { const a = parse(r.aspects ?? 'null'), e = parse(r.extra ?? 'null') ?? {}; return { id: r.id, name: r.name, hue: r.hue, verdict: r.verdict, note: r.note, at: r.at, mine: r.device === device, pending: r.status !== 'ok', pid: pseudo(r.device), score: reviewScore(r.verdict, a), aspects: a ?? undefined, again: e.again, with: e.with } })
+    const okItems = items.filter((r) => !r.pending)
+    const score = okItems.length ? Math.round((okItems.reduce((a, r) => a + r.score, 0) / okItems.length) * 10) / 10 : null
+    // média por item e quantos voltariam (só de quem respondeu)
+    const aspects = Object.fromEntries(ASPECTS.map((k) => { const v = okItems.map((r) => r.aspects?.[k]).filter((x) => x); return [k, v.length ? [Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 10) / 10, v.length] : null] }).filter(([, v]) => v))
+    const ag = okItems.filter((r) => typeof r.again === 'boolean')
+    return ok({ score, count: okItems.length, aspects, again: ag.length ? [ag.filter((r) => r.again).length, ag.length] : null, items })
   }
   if (method === 'GET' && path === '/api/ratings') {
     const acc = {}
-    for (const r of qp.ratings.all()) { const a = (acc[r.place_id] ??= [0, 0]); a[0] += VERDICT_SCORE[r.verdict] * r.n; a[1] += r.n }
+    for (const r of qp.ratings.all()) { const a = (acc[r.place_id] ??= [0, 0]); a[0] += reviewScore(r.verdict, parse(r.aspects ?? 'null')); a[1] += 1 }
     return ok(Object.fromEntries(Object.entries(acc).map(([k, [sum, n]]) => [k, [Math.round((sum / n) * 10) / 10, n]])))
   }
   if (method === 'GET' && path === '/api/groups') return ok(qp.myGroups.all(device).map((g) => groupView(g, device)).filter((g) => g.members.length >= 2 || !g.requests.length)) // turma de uma pessoa só (de votação) não é turma; criada à mão aparece

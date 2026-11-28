@@ -172,7 +172,14 @@ export interface Review {
   verdict?: Verdict
   note: string
   createdAt: number
+  /** notas por item, 1–5 (opcional) */
+  aspects?: Partial<Record<Aspect, number>>
+  /** voltaria? */
+  again?: boolean
+  /** com quem foi */
+  with?: 'amigos' | 'date' | 'aniversario' | 'trabalho' | 'familia' | 'solo'
 }
+export type Aspect = 'atendimento' | 'ambiente' | 'comida' | 'bebida' | 'custo'
 
 export interface Ranked {
   place: Place
