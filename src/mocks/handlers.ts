@@ -433,8 +433,11 @@ export const handlers = [
     if (!/^(g|o)-/.test(place?.id ?? '')) return HttpResponse.json({ error: 'place' }, { status: 400 })
     const known = placeById.get(place.id)
     if (known) Object.assign(known, { name: place.name, niches: place.niches, vibes: place.vibes, occasions: place.occasions, price: place.price })
-    await rememberPlace(known ?? place)
-    const r = await remote.pushCommunityPlace(known ?? place, comment)
+    const cur = { ...(known ?? place), curation: undefined }
+    const r = await remote.pushCommunityPlace(cur, comment)
+    // só vira curado no aparelho se o servidor aceitou (status ok); em revisão ou sem conexão continua "sem curadoria"
+    if (r?.status === 'ok') { if (known) { known.curation = undefined; known.tagline = 'Sugerido pela comunidade' } await rememberPlace(known ?? cur) }
+    else await rememberPlace({ ...(known ?? place), curation: 'base' })
     return HttpResponse.json(r ?? { ok: true, status: 'local' })
   }),
 
