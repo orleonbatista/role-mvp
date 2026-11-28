@@ -5,8 +5,8 @@ import { createReadStream } from 'node:fs'
 //   node llm-gateway/server.mjs        (ou llm-gateway\start.cmd, que também abre o túnel)
 import http from 'node:http'
 import { screen } from '../src/lib/guard.ts'
-import { DESTAQUES, askBody, moderateBody, moderationRules, ollamaBody, pickBody } from '../src/mocks/llmPrompt.ts'
-import { deviceForLogin, isAdminReq, resolveSession, checkDeadlines, ogPage, photoFile, placePhotoFile, avatarFile, dropPushSub, hooks, pushSubsOf, adminKeyFile, similarExamples, googleLogin, insertReview, dataDir, handleApi, insertPlace, placeForModeration, purgeGoogleSnaps, validLatLng } from './api.mjs'
+import { DESTAQUES, askBody, moderateBody, moderationRules, ollamaBody, pickBody, summaryBody } from '../src/mocks/llmPrompt.ts'
+import { deviceForLogin, isAdminReq, resolveSession, checkDeadlines, ogPage, photoFile, placePhotoFile, avatarFile, dropPushSub, hooks, pushSubsOf, adminKeyFile, similarExamples, googleLogin, insertReview, placeTexts, dataDir, handleApi, insertPlace, placeForModeration, purgeGoogleSnaps, validLatLng } from './api.mjs'
 import { geoFromCep, geoReverse } from './geo.mjs'
 import { createLLM } from './providers.mjs'
 import { createPush } from './push.mjs'
@@ -23,6 +23,9 @@ const PER_MIN = 20
 const PER_DAY = 400
 
 const llm = createLLM({ dataDir, ollamaModel: MODEL })
+const summaryCache = new Map() // resumo dos lugares: só memória (some ao reiniciar; o que veio do Google não vai pro disco)
+const str2 = (v, n) => (typeof v === 'string' ? v.trim().slice(0, n) : '')
+const arr = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string').slice(0, 12).map((x) => x.slice(0, 40)) : [])
 const push = createPush(dataDir)
 // avisos: no máximo 1 por pedido e tipo a cada 2 min por aparelho (votos em sequência viram 1 aviso)
 const lastPush = new Map()
@@ -240,7 +243,7 @@ const server = http.createServer(async (req, res) => {
     const model = cloud[0] ? `${cloud[0].model} (${cloud[0].provider})` : MODEL
     return send(res, ok ? 200 : 503, { ok, model, gpu, providers, stats }, origin)
   }
-  if (req.method !== 'POST' || (req.url !== '/extract' && req.url !== '/ask' && req.url !== '/pick')) return send(res, 404, { error: 'not_found' }, origin)
+  if (req.method !== 'POST' || (req.url !== '/extract' && req.url !== '/ask' && req.url !== '/pick' && req.url !== '/summary')) return send(res, 404, { error: 'not_found' }, origin)
   if (!origin) return send(res, 403, { error: 'origin' }, null)
 
   const ip = String(req.headers['cf-connecting-ip'] ?? req.socket.remoteAddress ?? '?')
@@ -256,7 +259,8 @@ const server = http.createServer(async (req, res) => {
   const key = who(req, ip)
   if ((strikes.get(key)?.until ?? 0) > Date.now()) { stats.limited++; return send(res, 429, { error: 'guard_cooldown' }, origin) }
   const userText = req.url === '/ask' ? body.question : req.url === '/pick' ? body.pedido : body.text
-  const g = screen(userText, req.url === '/ask' ? 200 : MAX_TEXT)
+  // /summary não tem texto livre da pessoa (só ids e dados do lugar): não passa pelo filtro
+  const g = req.url === '/summary' ? { ok: true } : screen(userText, req.url === '/ask' ? 200 : MAX_TEXT)
   if (!g.ok) {
     if (g.reason === 'injecao' || g.reason === 'fora') {
       const st = strikes.get(key) ?? { at: [], until: 0 }
@@ -299,6 +303,45 @@ const server = http.createServer(async (req, res) => {
     } catch (e) {
       stats.fail++
       console.warn('falha pick:', e.message)
+      return send(res, 502, { error: 'llm_failed' }, origin)
+    }
+  }
+
+  if (req.url === '/summary') {
+    // resumo do lugar: o que a comunidade escreveu (banco) + o que o app trouxe do Google na hora (não é guardado; cache só em memória)
+    const placeId = String(body.placeId ?? '').slice(0, 200)
+    if (!placeId) return send(res, 400, { error: 'bad_place' }, origin)
+    const g = body.google && typeof body.google === 'object' ? body.google : {}
+    const gReviews = Array.isArray(g.reviews) ? g.reviews.filter((t) => typeof t === 'string').slice(0, 5).map((t) => t.slice(0, 500)) : []
+    const own = placeTexts(placeId)
+    const nOwn = own.reviews.length + own.curadoria.length + (own.indicacao ? 1 : 0)
+    const key = `${placeId}|${nOwn}|${gReviews.length}|${g.editorial ? 1 : 0}`
+    const hit = summaryCache.get(key)
+    if (hit && Date.now() - hit.at < 6 * 3600_000) return send(res, 200, hit.out, origin)
+    if (!nOwn && !gReviews.length && !g.editorial && !g.generative) return send(res, 200, { empty: true }, origin)
+    const facts = {
+      lugar: { nome: str2(body.name, 80), tipo: str2(body.kind, 30), bairro: str2(body.hood, 60), estilos: arr(body.niches), clima: arr(body.vibes), preco: body.price },
+      comunidade: own,
+      google: { descricao: str2(g.editorial, 300) || undefined, resumo: str2(g.generative, 600) || undefined, serve: arr(g.serves), avaliacoes: gReviews },
+    }
+    try {
+      const t0 = Date.now()
+      const r = await llm.chat(summaryBody(MODEL, facts), 30_000)
+      const j = JSON.parse(r.content || '{}')
+      const list = (a, n) => (Array.isArray(a) ? a.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim().slice(0, 40)).slice(0, n) : [])
+      const out = {
+        summary: { resumo: String(j.resumo ?? '').trim().slice(0, 320), comida: list(j.comida, 6), bebida: list(j.bebida, 6), elogios: list(j.elogios, 4), criticas: list(j.criticas, 3), bomPara: list(j.bom_para, 4) },
+        sources: { comunidade: nOwn, google: gReviews.length }, model: r.model, via: r.via, ms: Date.now() - t0,
+      }
+      if (!out.summary.resumo) throw new Error('vazio')
+      summaryCache.set(key, { at: Date.now(), out })
+      if (summaryCache.size > 500) summaryCache.delete(summaryCache.keys().next().value)
+      stats.ok++
+      console.log(`[${new Date().toLocaleTimeString('pt-BR')}] summary ${out.ms}ms  ${ip}  ${placeId}`)
+      return send(res, 200, out, origin)
+    } catch (e) {
+      stats.fail++
+      console.warn('falha summary:', e.message)
       return send(res, 502, { error: 'llm_failed' }, origin)
     }
   }

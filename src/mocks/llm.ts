@@ -221,3 +221,25 @@ export async function pickWithLLM(pedido: string, cands: PickFact[]): Promise<{ 
     clearTimeout(timer)
   }
 }
+
+export interface PlaceSummary { resumo: string; comida: string[]; bebida: string[]; elogios: string[]; criticas: string[]; bomPara: string[] }
+export type SummaryResult = { summary: PlaceSummary; sources: { comunidade: number; google: number }; via?: string } | { empty: true } | null
+
+/** resumo do lugar (comunidade + o que veio do Google na hora); null sem IA disponível */
+export async function placeSummaryLLM(input: { placeId: string; name: string; kind?: string; hood?: string; niches?: string[]; vibes?: string[]; price?: number
+  google?: { editorial?: string; generative?: string; serves?: string[]; reviews?: string[] } }): Promise<SummaryResult> {
+  if (Date.now() < downUntil) return null
+  const c = await gatewayConfig()
+  if (!c?.enabled || !c.url) return null
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), 35000)
+  try {
+    const res = await fetch(`${c.url}/summary`, { method: 'POST', signal: ctrl.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) })
+    if (!res.ok) return null
+    return await res.json()
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}

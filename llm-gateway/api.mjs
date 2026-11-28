@@ -1774,3 +1774,12 @@ export function handleApi(method, path, req, body) {
 
   return bad('not_found', 404)
 }
+
+/** textos aprovados sobre um lugar (avaliações, comentário de quem indicou, notas da curadoria) para o resumo da IA */
+export function placeTexts(id) {
+  const reviews = db.prepare(`SELECT verdict, note, aspects, extra FROM reviews WHERE place_id = ? AND status = 'ok' ORDER BY at DESC LIMIT 30`).all(id)
+    .map((r) => { const e = parse(r.extra ?? 'null') ?? {}; return { veredito: r.verdict, texto: r.note || undefined, notas: parse(r.aspects ?? 'null') ?? undefined, voltaria: e.again, com: e.with } })
+  const pl = db.prepare(`SELECT comment FROM places WHERE id = ? AND status = 'ok'`).get(id)
+  const curadoria = db.prepare('SELECT note FROM curation_log WHERE place_id = ? AND note IS NOT NULL AND note != \'\' ORDER BY at DESC LIMIT 5').all(id).map((r) => r.note)
+  return { reviews, indicacao: pl?.comment || undefined, curadoria }
+}

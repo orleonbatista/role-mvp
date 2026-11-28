@@ -208,3 +208,38 @@ export function pickBody(model: string, pedido: string, cands: PickFact[]) {
     ],
   }
 }
+
+/* ---------- resumo do lugar: compilado do que falam (comunidade + Google ao vivo) ---------- */
+export const SUMMARY_SYSTEM = `Você resume um lugar (bar, restaurante, balada) para o app rolê, em português do Brasil.
+Recebe fatos e opiniões de quem foi. Use SOMENTE o que está nos dados; não invente prato, bebida, preço nem horário.
+Responda JSON:
+- "resumo": 2 frases curtas (até 260 caracteres) dizendo o que é o lugar e o clima, sem exagero;
+- "comida": até 6 itens curtos do que se come lá (tipo de cozinha ou pratos citados); vazio se nada for citado;
+- "bebida": até 6 itens curtos (chope, drinks autorais, vinho, café...); vazio se nada for citado;
+- "elogios": até 4 pontos que mais aparecem bem avaliados;
+- "criticas": até 3 pontos negativos recorrentes; vazio se não houver;
+- "bom_para": até 4 ocasiões (date, amigos, aniversário, trabalho, família, sozinho, grupo grande).
+Itens com até 4 palavras, minúsculos, sem emoji.`
+
+export const SUMMARY_SCHEMA = {
+  type: 'object',
+  properties: {
+    resumo: { type: 'string' }, comida: { type: 'array', items: { type: 'string' } }, bebida: { type: 'array', items: { type: 'string' } },
+    elogios: { type: 'array', items: { type: 'string' } }, criticas: { type: 'array', items: { type: 'string' } }, bom_para: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['resumo', 'comida', 'bebida', 'elogios', 'criticas', 'bom_para'],
+}
+
+export function summaryBody(model: string, facts: unknown) {
+  return {
+    model,
+    stream: false,
+    keep_alive: '30m',
+    format: SUMMARY_SCHEMA,
+    options: { temperature: 0.2, num_predict: 420 },
+    messages: [
+      { role: 'system', content: SUMMARY_SYSTEM },
+      { role: 'user', content: JSON.stringify(facts).slice(0, 9000) },
+    ],
+  }
+}

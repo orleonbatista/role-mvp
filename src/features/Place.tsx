@@ -1,3 +1,4 @@
+import { PlaceSummaryCard } from './PlaceSummary'
 import { ReviewMeta, AspectSummary } from './ReviewDetails'
 import { RatePlaceSheet, RecurateSheet } from './Curated'
 import { curatedLabel, curationState, STATE_LABEL, useCurationMeta } from '../lib/curation'
@@ -225,6 +226,7 @@ export function PlacePage() {
           <RecurateSheet place={recur ? place : null} onClose={() => setRecur(false)} />
           <RatePlaceSheet place={rate ? place : null} onClose={() => setRate(false)} />
           <Lightbox items={light?.items ?? []} start={light ? light.at : null} onClose={() => setLight(null)} />
+          {place.kind !== 'evento' && !community.isLoading && <PlaceSummaryCard place={place} live={live.data} communityCount={cr?.count ?? 0} />}
           {place.kind !== 'evento' && <VenueSection place={place} />}
 
           <h2 className="mb-3 mt-9 text-[13px] uppercase tracking-[0.14em] text-mute">Quem foi</h2>

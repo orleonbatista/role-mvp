@@ -13,6 +13,11 @@ const DEVICE_DAILY = 25
 
 const BASIC = ['id', 'businessStatus', 'googleMapsUri', 'formattedAddress', 'currentOpeningHours', 'regularOpeningHours', 'rating', 'userRatingCount', 'nationalPhoneNumber', 'photos']
 const GROUP = ['goodForGroups', 'reservable', 'liveMusic', 'outdoorSeating']
+// pro resumo da ficha (mesma chamada, nenhuma a mais): descrição, avaliações e o que o lugar serve
+const TALK = ['editorialSummary', 'generativeSummary', 'reviews', 'servesBeer', 'servesWine', 'servesCocktails', 'servesCoffee', 'servesDessert',
+  'servesVegetarianFood', 'servesBreakfast', 'servesBrunch', 'servesLunch', 'servesDinner']
+const SERVES: [string, string][] = [['servesBeer', 'cerveja'], ['servesWine', 'vinho'], ['servesCocktails', 'drinks'], ['servesCoffee', 'café'], ['servesDessert', 'sobremesa'],
+  ['servesVegetarianFood', 'opção vegetariana'], ['servesBreakfast', 'café da manhã'], ['servesBrunch', 'brunch'], ['servesLunch', 'almoço'], ['servesDinner', 'jantar']]
 
 export interface LiveInfo {
   placeId: string
@@ -29,6 +34,8 @@ export interface LiveInfo {
   /** referências das fotos (o carrossel da ficha busca cada uma só quando aparece; nada é salvo) */
   photos?: { name: string; by?: string }[]
   group?: { goodForGroups?: boolean; reservable?: boolean; liveMusic?: boolean; outdoorSeating?: boolean }
+  /** só pro resumo da IA (fica em memória) */
+  talk?: { editorial?: string; generative?: string; serves: string[]; reviews: string[] }
 }
 export type LiveResult = { ok: true; info: LiveInfo } | { ok: false; reason: 'off' | 'nao_achou' | 'limite' | 'erro' }
 
@@ -65,6 +72,9 @@ interface GDetails {
   regularOpeningHours?: { openNow?: boolean; weekdayDescriptions?: string[] }
   photos?: { name: string; authorAttributions?: { displayName?: string; uri?: string }[] }[]
   goodForGroups?: boolean; reservable?: boolean; liveMusic?: boolean; outdoorSeating?: boolean
+  editorialSummary?: { text?: string }; generativeSummary?: { overview?: { text?: string } }
+  reviews?: { text?: { text?: string }; originalText?: { text?: string } }[]
+  [k: string]: unknown
 }
 
 export async function liveInfo(p: Place, opts: { group?: boolean } = {}): Promise<LiveResult> {
@@ -78,7 +88,7 @@ export async function liveInfo(p: Place, opts: { group?: boolean } = {}): Promis
     spend()
     track('google_call', { sku: opts.group ? 'details_ent_atm' : 'details_ent' })
     const r = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(pid)}?languageCode=pt-BR`, {
-      headers: { 'X-Goog-Api-Key': KEY, 'X-Goog-FieldMask': [...BASIC, ...(opts.group ? GROUP : [])].join(',') },
+      headers: { 'X-Goog-Api-Key': KEY, 'X-Goog-FieldMask': [...BASIC, ...TALK, ...(opts.group ? GROUP : [])].join(',') },
       signal: AbortSignal.timeout(8000),
     })
     if (r.status === 429) return { ok: false, reason: 'limite' }
@@ -93,6 +103,11 @@ export async function liveInfo(p: Place, opts: { group?: boolean } = {}): Promis
       openNow: hours?.openNow, week, today: week?.[dow]?.replace(/^[^:]+:\s*/, ''),
       rating: g.rating, ratings: g.userRatingCount, phone: g.nationalPhoneNumber,
       photos: (g.photos ?? []).slice(0, 8).map((x) => ({ name: x.name, by: x.authorAttributions?.[0]?.displayName })),
+      talk: {
+        editorial: g.editorialSummary?.text, generative: g.generativeSummary?.overview?.text,
+        serves: SERVES.filter(([k]) => g[k] === true).map(([, l]) => l),
+        reviews: (g.reviews ?? []).map((r) => r.text?.text ?? r.originalText?.text ?? '').filter(Boolean).slice(0, 5),
+      },
       group: opts.group ? { goodForGroups: g.goodForGroups, reservable: g.reservable, liveMusic: g.liveMusic, outdoorSeating: g.outdoorSeating } : undefined,
     }
     mem.set(ck, info)
