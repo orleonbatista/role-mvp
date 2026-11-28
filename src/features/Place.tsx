@@ -1,4 +1,4 @@
-import { RecurateSheet } from './Curated'
+import { RatePlaceSheet, RecurateSheet } from './Curated'
 import { curatedLabel, curationState, STATE_LABEL, useCurationMeta } from '../lib/curation'
 import { SaveToList } from './Social'
 import { ShareToTurmaSheet } from './Turmas'
@@ -36,6 +36,7 @@ export function PlacePage() {
   const sync = useSync().data
   const [toTurma, setToTurma] = useState(false)
   const [recur, setRecur] = useState(false)
+  const [rate, setRate] = useState(false)
   useCurationMeta()
   const [light, setLight] = useState<{ items: LightItem[]; at: number } | null>(null) // foto aberta na moldura
   const groupN = Number(sp.get('n')) || undefined
@@ -221,6 +222,7 @@ export function PlacePage() {
           </div>
           <ShareToTurmaSheet place={place} open={toTurma} onClose={() => setToTurma(false)} />
           <RecurateSheet place={recur ? place : null} onClose={() => setRecur(false)} />
+          <RatePlaceSheet place={rate ? place : null} onClose={() => setRate(false)} />
           <Lightbox items={light?.items ?? []} start={light ? light.at : null} onClose={() => setLight(null)} />
           {place.kind !== 'evento' && <VenueSection place={place} />}
 
@@ -245,7 +247,11 @@ export function PlacePage() {
               </motion.div>
             ))}
             {data && !data.myReviews.length && !data.reviews.length && !cr?.items.length && (
-              <p className="rounded-[20px] border border-dashed border-line px-4 py-4 text-center text-[13px] text-faint">Ninguém avaliou ainda. Foi lá? Conta como foi depois do rolê.</p>
+              <p className="rounded-[20px] border border-dashed border-line px-4 py-4 text-center text-[13px] text-faint">Ninguém avaliou ainda.</p>
+            )}
+            {/* avaliar direto pelo lugar (antes só dava pela votação de um rolê) */}
+            {data && !data.myReviews.length && !cr?.items.some((r) => r.mine) && place.kind !== 'evento' && (
+              <button onClick={() => setRate(true)} className="flex h-12 w-full items-center justify-center gap-2 rounded-full border border-line text-[14px]"><Star size={15} className="text-accent" />Já foi? Avalie</button>
             )}
             {data?.reviews.map((r, i) => (
               <motion.div key={i} initial={{ opacity: 0, y: 10 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: i * 0.06, duration: 0.5, ease }} className="rounded-[20px] bg-surface p-4">

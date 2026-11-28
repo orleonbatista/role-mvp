@@ -8,7 +8,7 @@ import { useToast } from '../ui/Toast'
 import { celebrate } from '../ui/Celebrate'
 import { places, isCurated } from '../mocks/seeds/places'
 import { recurate } from '../mocks/remote'
-import { useSync } from '../lib/api'
+import { useCreateReview, useSync } from '../lib/api'
 import { ageLabel, curatedLabel, curationState, STATE_LABEL, useCurationMeta, type CurationState } from '../lib/curation'
 import { nicheLabel } from '../lib/labels'
 import { track } from '../lib/track'
@@ -143,6 +143,44 @@ export function RecurateSheet({ place, onClose }: { place: Place | null; onClose
             ))}
           </div>
           <Button variant="soft" className="mt-3 w-full" onClick={onClose}>Agora não</Button>
+        </>
+      )}
+    </Sheet>
+  )
+}
+
+/** avaliar um lugar direto (sem estar numa votação): amei / foi ok / não curti + comentário */
+export function RatePlaceSheet({ place, onClose }: { place: Place | null; onClose: () => void }) {
+  const [verdict, setVerdict] = useState<'amei' | 'ok' | 'nao-curti' | null>(null)
+  const [note, setNote] = useState('')
+  const create = useCreateReview()
+  const qc = useQueryClient()
+  const toast = useToast()
+  const send = async () => {
+    if (!place || !verdict) return
+    const r = await create.mutateAsync({ placeId: place.id, went: true, verdict, note: note.trim() }).catch(() => null)
+    track('place_rated', { verdict, ok: !!r })
+    if (!r) { toast('Não deu agora'); return }
+    celebrate({ kind: 'check', title: 'Avaliação enviada', text: 'Vira a nota da comunidade' })
+    setVerdict(null); setNote(''); onClose()
+    qc.invalidateQueries({ queryKey: ['place-reviews', place.id] }); qc.invalidateQueries({ queryKey: ['place', place.id] })
+  }
+  return (
+    <Sheet open={!!place} onClose={onClose}>
+      {place && (
+        <>
+          <p className="font-serif text-[28px] leading-none">Como foi no {place.name}?</p>
+          <div className="mt-4 grid grid-cols-3 gap-2" role="radiogroup" aria-label="Sua avaliação">
+            {([['amei', 'Amei', '😍'], ['ok', 'Foi ok', '🙂'], ['nao-curti', 'Não curti', '😕']] as const).map(([v, l, e]) => (
+              <button key={v} role="radio" aria-checked={verdict === v} onClick={() => setVerdict(v)}
+                className={cx('flex h-16 flex-col items-center justify-center rounded-[16px] border text-[13px]', verdict === v ? 'border-accent bg-accent/10 text-ink' : 'border-line text-mute')}>
+                <span className="text-[20px]" aria-hidden>{e}</span>{l}
+              </button>
+            ))}
+          </div>
+          <textarea value={note} onChange={(e) => setNote(e.target.value.slice(0, 300))} rows={3} placeholder="Conta pra galera (opcional)" aria-label="Comentário"
+            className="mt-3 w-full resize-none rounded-[16px] border border-line bg-white/[0.03] p-3 text-[14px] outline-none focus:border-accent" />
+          <Button size="lg" className="mt-3 w-full" disabled={!verdict || create.isPending} onClick={send}>{create.isPending ? 'Enviando…' : 'Enviar avaliação'}</Button>
         </>
       )}
     </Sheet>

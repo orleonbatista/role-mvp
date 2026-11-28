@@ -5,7 +5,7 @@ import { Camera, Check, MapPin, Search, Sparkles, X } from 'lucide-react'
 import { Button, Chip, Cover, Page, TopBar, cx } from '../ui/primitives'
 import { ease } from '../ui/motion'
 import { placeIcon } from '../ui/placeIcon'
-import { analyzePlace, confirmCommunityPlace, useSync } from '../lib/api'
+import { analyzePlace, confirmCommunityPlace, useCreateReview, useSync } from '../lib/api'
 import { uploadPlacePhoto } from '../mocks/remote'
 import { shrink } from './GroupPanel'
 import { useQueryClient } from '@tanstack/react-query'
@@ -38,6 +38,9 @@ export function IndicarPage() {
   const [count, setCount] = useState(0)
   const [shots, setShots] = useState<string[]>([]) // fotos escolhidas (já reduzidas), enviadas ao salvar
   const [sending, setSending] = useState(false)
+  // quem cura foi lá: a curadoria já leva a avaliação junto (antes o lugar curado aparecia como "ninguém avaliou")
+  const [verdict, setVerdict] = useState<'amei' | 'ok' | null>(null)
+  const review = useCreateReview()
   const curator = !!useSync().data?.curator
   const maxShots = curator ? 10 : 3
   const qc = useQueryClient()
@@ -54,7 +57,7 @@ export function IndicarPage() {
   useEffect(() => {
     if (!picked) { setConf(null); return }
     setConf({ name: picked.name, niches: picked.niches.slice(0, 3), vibes: picked.vibes.slice(0, 2), occasions: picked.occasions.slice(0, 2), price: PRICES.reduce((a, b) => (Math.abs(b.v - picked.price) < Math.abs(a.v - picked.price) ? b : a)).v })
-    setComment(''); setAi({ engine: '', flag: null, busy: false }); setShots([])
+    setComment(''); setAi({ engine: '', flag: null, busy: false }); setShots([]); setVerdict(null)
   }, [picked?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!picked || !comment.trim()) return
@@ -80,6 +83,8 @@ export function IndicarPage() {
     const final: Place = { ...picked, name: conf.name.trim() || picked.name, niches: conf.niches, vibes: conf.vibes, occasions: conf.occasions, price: conf.price, tagline: 'Sugerido pela comunidade', curation: undefined }
     setSending(true)
     const r = await confirmCommunityPlace(final, comment.trim()).catch(() => null)
+    // avaliação de quem curou: vira a nota da comunidade do lugar (só se a curadoria foi aceita)
+    if (verdict && r && r.status !== 'revisao') await review.mutateAsync({ placeId: final.id, went: true, verdict, note: comment.trim() }).catch(() => null)
     let sent = 0
     for (const d of shots) { try { if ((await uploadPlacePhoto(final.id, d))?.ok) sent++ } catch { /* segue */ } }
     setSending(false)
@@ -109,7 +114,7 @@ export function IndicarPage() {
 
   const footer = picked && conf ? (
     <div className="grid gap-2">
-      <Button size="lg" className="w-full" icon={<Check size={16} />} disabled={!conf.niches.length || sending} onClick={save}>{sending ? 'Enviando…' : 'Adicionar ao rolê'}</Button>
+      <Button size="lg" className="w-full" icon={<Check size={16} />} disabled={!conf.niches.length || !verdict || sending} onClick={save}>{sending ? 'Enviando…' : !verdict ? 'Diga como foi pra curar' : 'Curar e avaliar'}</Button>
     </div>
   ) : null
 
@@ -167,6 +172,17 @@ export function IndicarPage() {
               <button onClick={() => setPicked(null)} aria-label="Trocar" className="grid size-8 place-items-center rounded-full bg-white/[0.06]"><X size={14} /></button>
             </div>
             <p className="mt-1 px-1 text-[12px] text-faint">{picked.hood}{picked.mapsUrl && <> · <a href={picked.mapsUrl} target="_blank" rel="noreferrer" className="underline-offset-4 hover:underline">ver no Maps</a></>}</p>
+
+            <p className="mb-2 mt-5 text-[11px] uppercase tracking-[0.14em] text-mute">Você foi lá. Como foi?</p>
+            <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Sua avaliação">
+              {([['amei', 'Amei', '😍'], ['ok', 'Foi bom', '🙂']] as const).map(([v, l, e]) => (
+                <button key={v} role="radio" aria-checked={verdict === v} onClick={() => setVerdict(v)}
+                  className={cx('flex h-12 items-center justify-center gap-2 rounded-[16px] border text-[15px]', verdict === v ? 'border-accent bg-accent/10 text-ink' : 'border-line text-mute')}>
+                  <span aria-hidden>{e}</span>{l}
+                </button>
+              ))}
+            </div>
+            <p className="mt-1.5 text-[11px] text-faint">Vira a primeira avaliação do lugar na comunidade. Não curtiu? Então não é pra curadoria: <Link to={`/lugar/${picked.id}`} className="text-accent">avalie pela página do lugar</Link>.</p>
 
             <p className="mb-2 mt-5 text-[11px] uppercase tracking-[0.14em] text-mute">Como é? (a IA marca pra você)</p>
             <input value={comment} onChange={(e) => setComment(e.target.value)} maxLength={200} placeholder="Ex.: drinks autorais, som baixo, ótimo pra date" aria-label="Comentário"
