@@ -17,7 +17,8 @@ export const SEED_CURATED_AT = Date.UTC(2026, 10, 1)
 export type CurationState = 'em-dia' | 'revisar' | 'vencida' | 'fora'
 export function curationState(p: Place, now = Date.now()): CurationState {
   if (p.curationOff) return 'fora'
-  const age = now - (p.curatedAt ?? SEED_CURATED_AT)
+  // da comunidade sem data conhecida (servidor fora do ar): não inventa idade, conta como em dia
+  const age = now - (p.curatedAt ?? (p.source ? now : SEED_CURATED_AT))
   return age > EXPIRE_AFTER ? 'vencida' : age > REVIEW_AFTER ? 'revisar' : 'em-dia'
 }
 export const STATE_LABEL: Record<CurationState, string> = { 'em-dia': 'Em dia', revisar: 'Revisar em breve', vencida: 'Curadoria vencida', fora: 'Saiu da curadoria' }
@@ -46,4 +47,10 @@ export function useCurationMeta() {
     queryKey: ['curation-meta'], staleTime: 5 * 60_000,
     queryFn: async () => { const m = await curationMeta().catch(() => null); applyCuration(m); return m ?? {} },
   })
+}
+
+/** "curado há 3 meses" / "revisado ontem"; da comunidade sem data conhecida: só "curado pela comunidade" */
+export function curatedLabel(p: Place) {
+  if (p.curatedAt) return `${p.source ? 'curado' : 'revisado'} ${ageLabel(p.curatedAt)}`
+  return p.source ? 'curado pela comunidade' : `curado ${ageLabel()}`
 }

@@ -83,6 +83,7 @@ export function IndicarPage() {
     let sent = 0
     for (const d of shots) { try { if ((await uploadPlacePhoto(final.id, d))?.ok) sent++ } catch { /* segue */ } }
     setSending(false)
+    qc.invalidateQueries({ queryKey: ['curation-meta'] }) // data da curadoria vem do servidor
     if (sent) { qc.invalidateQueries({ queryKey: ['place-photos', final.id] }); qc.invalidateQueries({ queryKey: ['own-photos', final.id] }) }
     track('community_place', { status: r?.status, engine: ai.engine, from: 'indicar', photos: shots.length, sent })
     setDone({ name: final.name, status: r?.status ?? 'local', motivo: r?.motivo, photos: shots.length ? `${sent} de ${shots.length} foto(s) enviada(s); a IA avalia antes de aparecerem` : undefined })

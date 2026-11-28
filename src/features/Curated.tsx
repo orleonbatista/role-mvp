@@ -9,7 +9,7 @@ import { celebrate } from '../ui/Celebrate'
 import { places, isCurated } from '../mocks/seeds/places'
 import { recurate } from '../mocks/remote'
 import { useSync } from '../lib/api'
-import { ageLabel, curationState, STATE_LABEL, useCurationMeta, type CurationState } from '../lib/curation'
+import { ageLabel, curatedLabel, curationState, STATE_LABEL, useCurationMeta, type CurationState } from '../lib/curation'
 import { nicheLabel } from '../lib/labels'
 import { track } from '../lib/track'
 import type { Niche, Place } from '../lib/types'
@@ -86,7 +86,7 @@ export default function CuratedPage() {
                 </div>
                 <div className="mt-2 flex items-center gap-2 text-[12px] text-faint">
                   <ShieldCheck size={13} className="text-accent/70" />
-                  <span className="flex-1">{p.curatedAt ? `Revisado ${ageLabel(p.curatedAt)}` : `Curado ${ageLabel()}`}</span>
+                  <span className="flex-1">{(() => { const l = curatedLabel(p); return l[0].toUpperCase() + l.slice(1) })()}</span>
                   {curator && <button onClick={() => { setTarget(p); track('recurate_open', { st }) }} className="flex h-8 items-center gap-1.5 rounded-full bg-white/[0.06] px-3 text-[12px] text-ink"><RefreshCw size={12} />Recurar</button>}
                 </div>
               </li>

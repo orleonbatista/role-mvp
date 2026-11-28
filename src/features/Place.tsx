@@ -1,5 +1,5 @@
 import { RecurateSheet } from './Curated'
-import { ageLabel, curationState, STATE_LABEL, useCurationMeta } from '../lib/curation'
+import { curatedLabel, curationState, STATE_LABEL, useCurationMeta } from '../lib/curation'
 import { SaveToList } from './Social'
 import { ShareToTurmaSheet } from './Turmas'
 import { PlacePhoto } from '../ui/PlacePhoto'
@@ -209,7 +209,7 @@ export function PlacePage() {
             {!base && place.kind !== 'evento' && (
               <span className="flex items-center gap-2 text-[13px] text-mute">
                 <ShieldCheck size={15} className={curationState(place) === 'em-dia' ? 'text-accent' : 'text-amber-200'} />
-                {place.curationOff ? 'Saiu da curadoria' : `${STATE_LABEL[curationState(place)]} · ${place.curatedAt ? 'revisado' : 'curado'} ${ageLabel(place.curatedAt)}`}
+                {place.curationOff ? 'Saiu da curadoria' : `${STATE_LABEL[curationState(place)]} · ${curatedLabel(place)}`}
                 {sync?.curator && <button onClick={() => setRecur(true)} className="font-medium text-accent">Recurar</button>}
               </span>
             )}

@@ -436,7 +436,13 @@ export const handlers = [
     const cur = { ...(known ?? place), curation: undefined }
     const r = await remote.pushCommunityPlace(cur, comment)
     // só vira curado no aparelho se o servidor aceitou (status ok); em revisão ou sem conexão continua "sem curadoria"
-    if (r?.status === 'ok') { if (known) { known.curation = undefined; known.tagline = 'Sugerido pela comunidade' } await rememberPlace(known ?? cur) }
+    if (r?.status === 'ok') {
+      // curado agora: a data vale a partir de hoje (antes caía na data do catálogo inicial e mostrava "há 27 dias")
+      const at = r.existing ? undefined : Date.now()
+      if (known) { known.curation = undefined; known.tagline = 'Sugerido pela comunidade'; if (at) known.curatedAt = at }
+      else if (at) cur.curatedAt = at
+      await rememberPlace(known ?? cur)
+    }
     else await rememberPlace({ ...(known ?? place), curation: 'base' })
     return HttpResponse.json(r ?? { ok: true, status: 'local' })
   }),
