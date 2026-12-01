@@ -138,6 +138,23 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' })
     return createReadStream(f).pipe(res)
   }
+  // convite de agenda (.ics) pro Calendário do iPhone, Outlook etc.: só formata o que veio no link (nada é lido nem guardado)
+  if (req.method === 'GET' && path === '/ics') {
+    const q = new URL(req.url, 'http://x').searchParams
+    const stamp = /^\d{8}T\d{6}Z$/
+    const s0 = q.get('s') ?? '', e0 = q.get('e') ?? ''
+    if (!stamp.test(s0) || !stamp.test(e0)) return send(res, 400, { error: 'bad_date' }, null)
+    const esc = (v, n) => String(v ?? '').slice(0, n).replace(/\\/g, '\\\\').replace(/[;,]/g, (c) => '\\' + c).replace(/\r?\n/g, '\\n')
+    const link = /^https:\/\/orleonbatista\.github\.io\/role-mvp\/[\w\-./?=&%#]*$/.test(q.get('u') ?? '') ? q.get('u') : ''
+    const now = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
+    const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//role//pt-BR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'BEGIN:VEVENT',
+      `UID:${s0}-${Math.random().toString(36).slice(2)}@role`, `DTSTAMP:${now}`, `DTSTART:${s0}`, `DTEND:${e0}`,
+      `SUMMARY:${esc(q.get('t') || 'Rolê', 120)}`, `LOCATION:${esc(q.get('l'), 200)}`, `DESCRIPTION:${esc(q.get('d'), 500)}${link ? '\\n' + esc(link, 300) : ''}`,
+      ...(link ? [`URL:${link}`] : []),
+      'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Rolê daqui a pouco', 'TRIGGER:-PT2H', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n')
+    res.writeHead(200, { 'Content-Type': 'text/calendar; charset=utf-8', 'Content-Disposition': 'inline; filename="role.ics"', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' })
+    return res.end(ics)
+  }
   // prévia dinâmica do link de votação (título com as opções); pessoas seguem pro app. Ligar quando houver domínio fixo
   if (req.method === 'GET' && (mm = path.match(/^\/og\/r\/(r-[a-z0-9-]{1,24})$/))) {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=300' })

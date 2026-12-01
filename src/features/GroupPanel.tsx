@@ -1,3 +1,5 @@
+import { OpenInSheet, type OpenMode } from './OpenIn'
+import { currentVoteLink } from '../lib/share'
 import { Lightbox } from '../ui/Lightbox'
 import { PhotoDeck } from './PhotoDeck'
 import { useEffect, useState } from 'react'
@@ -130,8 +132,7 @@ export function Messages({ d, voter }: { d: RequestDetail; voter: string }) {
 /** rolê fechado: como chegar, previsão do tempo e botão pra agenda */
 export function DecidedExtras({ place, time, createdAt, text }: { place: Place; time?: string; createdAt: number; text: string }) {
   const when = slotDate(time, createdAt)
-  const gid = place.id.startsWith('g-') ? place.id.slice(2) : ''
-  const route = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(place.name)}${gid ? `&destination_place_id=${encodeURIComponent(gid)}` : ''}`
+  const [openIn, setOpenIn] = useState<OpenMode | null>(null)
   const day = when ? when.toISOString().slice(0, 10) : null
   const wx = useQuery({
     queryKey: ['wx', place.lat, place.lng, day],
@@ -144,17 +145,13 @@ export function DecidedExtras({ place, time, createdAt, text }: { place: Place; 
       return { t: Math.round(j.hourly.temperature_2m[i]), rain: j.hourly.precipitation_probability[i] as number }
     },
   })
-  const cal = when ? (() => {
-    const f = (x: Date) => x.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
-    const end = new Date(when.getTime() + 3 * H)
-    return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(`Rolê: ${place.name}`)}&dates=${f(when)}/${f(end)}&details=${encodeURIComponent(`"${text}" · combinado pelo rolê.`)}&location=${encodeURIComponent(place.name)}`
-  })() : null
   const chip = 'flex h-10 items-center justify-center gap-1.5 rounded-full border border-line text-[12px] text-ink/85'
   return (
     <div className="mx-5 mt-2 grid grid-cols-3 gap-2">
-      <a href={route} target="_blank" rel="noreferrer" className={chip} onClick={() => track('decided_route', {})}><Navigation size={13} />Rota</a>
-      {cal ? <a href={cal} target="_blank" rel="noreferrer" className={chip} onClick={() => track('decided_calendar', {})}><CalendarPlus size={13} />Agenda</a> : <span />}
+      <button className={chip} onClick={() => { setOpenIn('ir'); track('decided_route', {}) }}><Navigation size={13} />Como ir</button>
+      <button className={chip} onClick={() => { setOpenIn('data'); track('decided_calendar', {}) }}><CalendarPlus size={13} />Salvar data</button>
       {wx.data ? <span className={chip}><CloudSun size={13} />{wx.data.t}° · {wx.data.rain}% chuva</span> : <span />}
+      <OpenInSheet open={openIn} onClose={() => setOpenIn(null)} place={place} when={when} note={text} link={currentVoteLink() || undefined} />
     </div>
   )
 }

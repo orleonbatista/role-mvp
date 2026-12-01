@@ -1,3 +1,5 @@
+import { Navigation as NavIcon } from 'lucide-react'
+import { OpenInSheet } from './OpenIn'
 import { PlaceSummaryCard } from './PlaceSummary'
 import { ReviewMeta, AspectSummary } from './ReviewDetails'
 import { RatePlaceSheet, RecurateSheet } from './Curated'
@@ -39,6 +41,7 @@ export function PlacePage() {
   const [toTurma, setToTurma] = useState(false)
   const [recur, setRecur] = useState(false)
   const [rate, setRate] = useState(false)
+  const [goOpen, setGoOpen] = useState(false)
   useCurationMeta()
   const [light, setLight] = useState<{ items: LightItem[]; at: number } | null>(null) // foto aberta na moldura
   const groupN = Number(sp.get('n')) || undefined
@@ -207,6 +210,7 @@ export function PlacePage() {
 
           <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-3">
             <SaveToList place={place} />
+            {place.kind !== 'evento' && <button onClick={() => { setGoOpen(true); track('place_go_open', {}) }} className="hit flex items-center gap-2 text-[13px] text-mute underline-offset-4 hover:underline"><NavIcon size={15} />Como chegar</button>}
             <button onClick={() => { setToTurma(true); track('place_to_turma_open', {}) }} className="hit flex items-center gap-2 text-[13px] text-mute underline-offset-4 hover:underline"><Users size={15} />Mandar pra turma</button>
             {/* lugar curado: há quanto tempo foi revisado; curador recura daqui (a curadoria vence em 12 meses) */}
             {!base && place.kind !== 'evento' && (
@@ -222,6 +226,7 @@ export function PlacePage() {
               <Star size={15} />{sync?.curator ? 'Curar este lugar' : 'Indicar pro rolê'}
             </Link>}
           </div>
+          <OpenInSheet open={goOpen ? 'ir' : null} onClose={() => setGoOpen(false)} place={place} />
           <ShareToTurmaSheet place={place} open={toTurma} onClose={() => setToTurma(false)} />
           <RecurateSheet place={recur ? place : null} onClose={() => setRecur(false)} />
           <RatePlaceSheet place={rate ? place : null} onClose={() => setRate(false)} />
