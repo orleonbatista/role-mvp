@@ -19,3 +19,4 @@ Estado atual (27/11/2026): PWA publicado no GitHub Pages (`https://orleonbatista
 Node + SQLite no PC do Orleon atrás de túnel Cloudflare, IA na nuvem com fallback local, lugares reais do Google e
 catálogo da comunidade. Camada social (@, amigos, turmas, notificações) e caixa de ferramentas no ar.
 - [10 · Plano de uso do Google Places](10-plano-google.md): custo por fase, armazenamento e campos na experiência
+- [11 · Integrações com outros apps e app nativo](11-integracoes-e-nativo.md): viabilidade, DoR e DoD de cada integração (PWA e Swift/Kotlin)
