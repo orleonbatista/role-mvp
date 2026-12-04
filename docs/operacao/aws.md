@@ -23,6 +23,29 @@ EOF
 **Resultado:** o status fica nos check-runs do commit; o log completo em
 `s3://role-tfstate-160767497099/ci/latest-<stack>.log` (e um por execução).
 
+## Backend (Lambda da API)
+
+URL do app: `https://dhobhlttkxyfi.cloudfront.net/gw` (em [`config/llm.json`](../../config/llm.json)). O CI monta
+o pacote (`apps/api`: `npm ci && node build.mjs` → `dist/lambda-api`) antes do terraform.
+
+Ações por Invoke (só com IAM; a Function URL não as aceita):
+
+| Payload | Efeito |
+|---|---|
+| `{"action":"migrate"}` | com a senha mestre do SSM, cria `role_app` (login IAM) e dá o schema `public`. Rodar depois de um `apply` do zero |
+| `{"action":"import","key":"imports/<nome>.json.gz"}` | importa um dump do PC (tabelas + fotos) do bucket de mídia; `ON CONFLICT DO NOTHING` |
+| `{"action":"tick"}` | prazos de votação e limpeza dos dados do Google (o Scheduler chama a cada 5 min) |
+| `{"action":"sql","q":"SELECT …"}` | consulta só de leitura pra diagnóstico |
+
+Estado do backend em `/role/test/state/*` (SecureString): `admin_key`, `pseudo_salt`, `admins`, `vapid` — os
+mesmos do PC, então apelidos, chave da curadoria e inscrições de push continuam valendo. Sem eles a Lambda gera
+valores efêmeros e avisa no log.
+
+**Migração do PC (feita em 04/12):** `apps/api/data/export-dump.mjs` no PC gera o dump e envia por link
+pré-assinado → `import` → objeto apagado. Resultado: 34 tabelas, 100% das linhas, 5 fotos.
+
+**Recriar do zero:** `apply` → `migrate` → (opcional) `import` → conferir `GET /gw/health` e `/gw/api/health`.
+
 ## Segredos
 
 Parameter Store, SecureString, em `/role/test/secrets/*`: `gemini_api_key`, `google_places_api_key` (Groq e
@@ -52,4 +75,8 @@ invocar `role-freio` com `{"action":"off"}`. Plano Free: a conta fecha quando os
 | Job verde mas nada mudou | era o `plan` | conferir `action` no payload |
 | `DBName role cannot be used` | `role` é reservado no Postgres | banco se chama `roleapp` |
 | Alarme `rds-creditos-cpu` logo após criar | t4g nasce sem saldo de CPU | some sozinho em algumas horas |
+| `password authentication failed for user "role_admin"` | senha mestre do SSM diferente da do RDS | gerar nova (Secrets Manager `GetRandomPassword`), `ModifyDBInstance` + `PutParameter` com o mesmo valor |
+| `password authentication failed for user "role_app"` | `migrate` ainda não rodou | invocar `{"action":"migrate"}` |
+| `column ... already exists` na partida | duas Lambdas migrando juntas (antes da trava) | já resolvido: `pg_advisory_lock` + `ADD COLUMN IF NOT EXISTS` |
+| App ainda fala com o PC | endereço em cache no aparelho (até 6 h) ou `start-role.ps1` republicou o túnel no `config/llm.json` | desligar a tarefa `role-gateway` no PC |
 | `api.github.com/.../actions` 403 daqui | proxy do ambiente do Claude bloqueia a API de Actions | usar `dispatches` e check-runs |
