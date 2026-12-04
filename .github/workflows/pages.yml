@@ -103,6 +103,7 @@ jobs:
           B="s3://${{ steps.env.outputs.bucket }}"
           # arquivos com hash no nome: cache de 1 ano; o resto (index, sw, manifest, config): sempre revalida
           aws s3 sync . "$B" --delete --only-show-errors --exclude '*' --include 'assets/*' --cache-control 'public, max-age=31536000, immutable'
-          aws s3 sync . "$B" --delete --only-show-errors --exclude 'assets/*' --cache-control 'no-cache'
+          # manutencao.html é do Terraform (página do freio): nunca apagar
+          aws s3 sync . "$B" --delete --only-show-errors --exclude 'assets/*' --exclude 'manutencao.html' --cache-control 'no-cache'
           aws cloudfront create-invalidation --distribution-id "${{ steps.env.outputs.dist }}" --paths '/*' --query Invalidation.Id --output text
           echo "publicado em ${{ steps.env.outputs.origin }}"
