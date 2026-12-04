@@ -20,7 +20,7 @@ variable "storage_gb" {
 
 variable "db_name" {
   type    = string
-  default = "role"
+  default = "roleapp" # "role" é palavra reservada no Postgres
 }
 
 variable "master_password_version" {

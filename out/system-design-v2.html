@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rolê na AWS — System Design v2</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: relatório técnico de engenharia, direto, decisões primeiro.
+   IDEA: um diagrama de rede de operadora de transporte: linhas, estações, chaves que ligam trechos.
+   PICTURE: arquitetura em faixas (borda, fora da VPC, dentro da VPC, dados, guarda de custo) com chave Teste/Escala que acende os módulos de cada fase.
+   COLOUR and TYPE: verde profundo #00463c no topo, branco, lima-claro #e6f5c8, coral #ff6f59 para risco; Inter Tight + Inter.
+   LAYOUT: achado no topo, diagrama largo, linha de números, depois seções com tabelas. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#07130d);--ink:light-dark(#0d1a15,#e9f3ee);--mute:light-dark(#4d5f57,#9fb5aa);--line:light-dark(#dce6e1,#1f3329);--card:light-dark(#f4f8f6,#0d1f17);--green:#00463c;--lime:#e6f5c8;--coral:#ff6f59;--ok:light-dark(#0a7a52,#5fd6a2)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;line-height:1.08;text-wrap:balance;margin:0}
+h2{font-size:clamp(24px,3vw,32px);margin-bottom:10px}h3{font-size:18px}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}.in{max-width:1240px;margin:0 auto}
+p{max-width:72ch}.mute{color:var(--mute)}code{font-size:.88em;overflow-wrap:anywhere;background:var(--card);border:1px solid var(--line);padding:1px 6px;border-radius:6px}
+table{width:100%;border-collapse:collapse;font-size:15px}th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}th{font-size:13px;color:var(--mute);font-weight:600}
+.scroll{overflow-x:auto}html{scroll-padding-top:72px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+.hero{background:var(--green);color:#fff}.hero .mute{color:#b9d6cb}
+.hero h1{font-size:clamp(32px,4.6vw,52px);max-width:22ch}
+.lead{font-size:18px;color:#d7ece3;margin:14px 0 0}
+.figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;margin-top:28px;border-top:1px solid #2f6a5d}
+.figs div{padding:14px 14px 0 0}.figs b{display:block;font:700 clamp(24px,3vw,34px)/1 "Inter Tight",sans-serif;color:var(--lime)}.figs span{font-size:14px;color:#b9d6cb}
+@media(max-width:700px){.figs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<header class="band hero"><div class="in">
+  <h1>Com 10 usuários, US$ 0 de fatura: rede própria sem NAT e um freio de custo automático</h1>
+  <p class="lead">Revisão do System Design v1 com as premissas novas: um único provedor (AWS, <code style="background:#0b5a4d;border-color:#2f6a5d;color:#fff">sa-east-1</code>), free tier com 10 usuários, tudo em Terraform escrito do zero, destroy e apply sem dor, alarmes de custo definidos e caminho pra 100 mil usuários ligando chaves, sem redesenho.</p>
+  <div class="figs">
+    <div><b>US$ 0</b><span>fatura no teste (plano Free da AWS)</span></div>
+    <div><b>0</b><span>NAT, RDS Proxy, ALB e WAF no teste</span></div>
+    <div><b>9</b><span>chaves no Terraform pra chegar em 100 mil</span></div>
+    <div><b>4</b><span>camadas de alarme de custo</span></div>
+  </div>
+</div></header>
+
+<style>
+.tog{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 18px}
+.tog button{min-height:44px;padding:10px 16px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:600 15px Inter,sans-serif;cursor:pointer}
+.tog button[aria-pressed=true]{background:var(--green);border-color:var(--green);color:#fff}
+.tog button:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
+.map{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+@media(max-width:980px){.map{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:560px){.map{grid-template-columns:minmax(0,1fr)}}
+.lane{border-radius:16px;padding:12px;background:var(--card);border:1px solid var(--line)}
+.lane.vpc{border:2px dashed var(--green)}.lane h3{font-size:15px;margin-bottom:8px}.lane small{display:block;color:var(--mute);font-size:13px;margin:-4px 0 8px}
+.node{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px;margin-top:8px;transition:opacity .25s}
+.node b{display:block;font-size:14.5px}.node span{font-size:13px;color:var(--mute);display:block;margin-top:2px}
+.node i{font-style:normal;font-size:12px;font-weight:600;color:var(--green);background:var(--lime);border-radius:999px;padding:1px 8px;display:inline-block;margin-top:6px}
+:root[data-theme=dark] .node i{color:#07130d}
+.node.off{opacity:.32}.node.flag i{background:#ffe1db;color:#8a2a1a}
+.rule{margin-top:16px;border-left:4px solid var(--coral);padding:4px 0 4px 14px}
+</style>
+<section class="band"><div class="in">
+  <h2>A arquitetura, por fase</h2>
+  <p class="mute">Cada caixa é um módulo do Terraform. As vermelhas só existem quando a chave da fase está ligada.</p>
+  <div class="tog" role="group" aria-label="Fase">
+    <button id="b-test" aria-pressed="true">Teste · 10 usuários</button>
+    <button id="b-scale" aria-pressed="false">Escala · 100 mil usuários</button>
+  </div>
+  <div class="map" id="map"></div>
+  <p class="rule"><b>A regra que elimina o NAT:</b> o que está dentro da VPC só fala com o RDS e, pelos endpoints de gateway (grátis), com DynamoDB e S3. Tudo que precisa de internet (IA, Google Places, Google login, push) roda fora da VPC. Quem está fora chama quem está dentro pela API da Lambda (Invoke); de dentro pra fora, só por evento: grava no DynamoDB e o Streams acorda o worker.</p>
+</div></section>
+
+<style>.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}@media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}.dec.pick{border:2px solid var(--green)}.dec h3{margin-bottom:6px}.dec ul{margin:8px 0 0;padding-left:18px}.tag{font-size:12px;font-weight:600;border-radius:999px;padding:2px 9px;background:var(--lime);color:var(--green)}:root[data-theme=dark] .tag{color:#07130d}</style>
+<section class="band" style="background:var(--card)"><div class="in">
+  <h2>Premissas e como o design atende</h2>
+  <table class="stack"><thead><tr><th>Premissa</th><th>Decisão</th></tr></thead><tbody>
+    <tr><td>10 usuários no início, 100 mil no ideal</td><td>Lambda arm64 e DynamoDB sob demanda escalam sozinhos; o que muda de 10 pra 100 mil são 9 chaves (seção Caminho pra 100 mil), não código.</td></tr>
+    <tr><td>Um único provedor</td><td>Só AWS na infraestrutura. Fora dela ficam apenas as APIs que o produto consome (Gemini/Groq/OpenRouter, Google Places, APNs/FCM). Sentry e PostHog saem: erros e funil vão pro CloudWatch.</td></tr>
+    <tr><td>Free tier com 10 usuários</td><td>Conta nova no plano Free: a AWS não cobra nada e fecha a conta em 6 meses ou quando acabam os créditos. Serve exatamente pro teste descartável. Quase tudo cabe no Always Free; só o RDS consome crédito.</td></tr>
+    <tr><td>IaC, conta apagável</td><td>Terraform (ou OpenTofu) 1.10+, estado no S3 com lock nativo (<code>use_lockfile</code>, sem DynamoDB). Bootstrap separado do ambiente.</td></tr>
+    <tr><td>Rede e componentes do zero</td><td>VPC, sub-redes, rotas, endpoints e security groups escritos à mão no módulo <code>network</code>, sem módulo pronto de terceiros.</td></tr>
+    <tr><td>Destroy e apply fáceis</td><td><code>make down</code> / <code>make up</code>, com backup e restore dos dados e uma lista de armadilhas já resolvidas no código.</td></tr>
+    <tr><td>Alarmes de custo bem definidos</td><td>4 camadas: orçamento, anomalia, uso quase em tempo real e freio automático.</td></tr>
+    <tr><td>Dados do Google</td><td>No teste pode guardar: cache dos lugares no DynamoDB com expiração (TTL). Uma chave <code>google_cache_ttl_days</code> já deixa pronto o ajuste da produção.</td></tr>
+  </tbody></table>
+
+  <h2 style="margin-top:36px">A decisão que é sua: o banco</h2>
+  <div class="two">
+    <div class="dec pick"><span class="tag">Recomendado</span><h3 style="margin-top:8px">A · Postgres no RDS + DynamoDB</h3><p>RDS <code>db.t4g.micro</code>, Single-AZ, 20 GB, em sub-rede privada. DynamoDB só para placar, sessões, jobs, cache e idempotência.</p><ul><li>Porta o SQLite atual com pouco atrito (SQL pra SQL), PostGIS depois</li><li>Exercita a rede de verdade (é o que vai pra produção)</li><li>Consome crédito: estimativa de US$ 15–25/mês em São Paulo, conferir na calculadora</li><li>Destroy mais lento (ENIs da Lambda na VPC)</li></ul></div>
+    <div class="dec"><span class="tag">US$ 0 pra sempre</span><h3 style="margin-top:8px">B · Só DynamoDB</h3><p>Tudo em tabela única no DynamoDB, todas as Lambdas fora da VPC.</p><ul><li>Always Free (25 GB): nem crédito gasta; conta pode até ir pro plano Paid sem custo</li><li>Destroy e apply em poucos minutos, sem VPC no caminho</li><li>Reescrever as consultas do <code>api.mjs</code> em padrões de acesso: o maior trabalho</li><li>A VPC continua no código, desligada, pronta pra fase de escala</li></ul></div>
+  </div>
+</div></section>
+
+<section class="band"><div class="in">
+  <h2>Rede escrita do zero</h2>
+  <p class="mute">Tudo aqui é grátis. O que cobra (NAT, IPv4 público, endpoints de interface, flow logs) fica atrás de chave.</p>
+  <div class="scroll"><table class="stack"><thead><tr><th>Recurso</th><th>Configuração</th><th>Por quê</th></tr></thead><tbody>
+    <tr><td>VPC</td><td><code>10.20.0.0/16</code>, DNS hostnames ligado, IPv6 desligado</td><td>Espaço pra crescer sem renumerar</td></tr>
+    <tr><td>Zonas</td><td>2 AZs: <code>sa-east-1a</code> e <code>sa-east-1c</code></td><td>Subnet group do RDS exige duas</td></tr>
+    <tr><td>Sub-redes públicas</td><td><code>10.20.0.0/24</code>, <code>10.20.1.0/24</code>; rota pro Internet Gateway; vazias no teste</td><td>Lugar do NAT e do ALB quando ligar escala</td></tr>
+    <tr><td>Sub-redes app</td><td><code>10.20.10.0/24</code>, <code>10.20.11.0/24</code>; sem rota pra internet</td><td>Lambda da API (e Fargate depois)</td></tr>
+    <tr><td>Sub-redes dados</td><td><code>10.20.20.0/24</code>, <code>10.20.21.0/24</code>; sem rota pra internet</td><td>RDS isolado da app por camada</td></tr>
+    <tr><td>Endpoints de gateway</td><td>S3 e DynamoDB nas tabelas de rota privadas</td><td>Acesso privado e gratuito, sem NAT</td></tr>
+    <tr><td>Security groups</td><td><code>sg-api</code>: sai 5432 pro <code>sg-db</code> e 443 pras prefix lists de S3/DynamoDB. <code>sg-db</code>: entra 5432 só do <code>sg-api</code></td><td>Menor privilégio por referência de SG, sem CIDR aberto</td></tr>
+    <tr><td>NAT</td><td>Chave <code>enable_nat</code> (0 no teste; 1 NAT por AZ na escala)</td><td>Cobra por hora e por GB</td></tr>
+    <tr><td>Flow logs</td><td>Chave <code>enable_flow_logs</code>, destino S3 com expiração de 7 dias</td><td>Só quando for investigar</td></tr>
+  </tbody></table></div>
+</div></section>
+
+<section class="band" style="background:var(--card)"><div class="in">
+  <h2>Alarmes de custo: 4 camadas</h2>
+  <p class="mute">O orçamento da AWS atualiza algumas vezes por dia; por isso há alarmes de uso em minutos e um freio que age sozinho. Valores do ambiente de teste, todos em variáveis.</p>
+  <div class="scroll"><table class="stack"><thead><tr><th>Camada</th><th>Gatilho</th><th>Aviso</th><th>Ação automática</th></tr></thead><tbody>
+    <tr><td>1 · Orçamento da conta</td><td>Mensal US$ 5, sem descontar crédito (mostra o gasto real): real ≥ US$ 0,01, 50%, 100% e previsão ≥ 100%</td><td>E-mail + SNS</td><td>—</td></tr>
+    <tr><td>1 · Orçamento por serviço</td><td>Lambda US$ 1, DynamoDB US$ 1, RDS US$ 25, CloudWatch US$ 1, S3+CloudFront US$ 1, transferência US$ 1</td><td>E-mail</td><td>— (orçamento sem ação é grátis)</td></tr>
+    <tr><td>2 · Anomalia de custo</td><td>Cost Anomaly Detection por serviço, impacto ≥ US$ 1</td><td>E-mail diário + SNS imediato</td><td>—</td></tr>
+    <tr><td>3 · Uso (CloudWatch, minutos)</td><td>Lambda &gt; 25 mil invocações/dia; DynamoDB &gt; 70% da capacidade grátis; logs &gt; 130 MB/dia; CloudFront &gt; 250 mil req/dia; chamadas de IA e Places &gt; limite diário da app</td><td>SNS → e-mail</td><td>—</td></tr>
+    <tr><td>3 · Fatura estimada</td><td>Métrica <code>EstimatedCharges</code> (us-east-1) &gt; US$ 1</td><td>SNS</td><td>—</td></tr>
+    <tr><td>4 · Freio</td><td>Orçamento da conta a 100% real, ou alarme de uso crítico (3× o limite diário)</td><td>SNS + e-mail</td><td>Lambda <code>freio</code> zera a concorrência das Lambdas públicas (site fica em modo manutenção, servido do S3) e uma ação de orçamento aplica política Deny no papel de deploy</td></tr>
+  </tbody></table></div>
+  <p class="mute">Ações de orçamento: as duas primeiras são grátis, a terceira em diante custa por dia; o design usa só uma. O freio fica no bootstrap e sobrevive ao <code>make down</code>.</p>
+</div></section>
+
+<style>pre{background:#0b1a14;color:#d6efe4;border-radius:14px;padding:16px;font:13.5px/1.6 ui-monospace,Menlo,monospace;overflow-x:auto}.cp{min-height:44px;margin:0 0 8px;padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:600 14px Inter;cursor:pointer}</style>
+<section class="band"><div class="in">
+  <h2>Terraform: destroy e apply sem dor</h2>
+  <div class="two">
+    <div>
+      <button class="cp" data-copy="tree">Copiar estrutura</button>
+<pre id="tree">infra/
+  bootstrap/        # nunca destruído pelo make down
+    state.tf        # bucket do estado: versionado, use_lockfile
+    oidc.tf         # GitHub Actions sem chave longa
+    cost-guard.tf   # orçamentos, anomalia, freio, SNS
+  modules/
+    network/  data/  api/  workers/  web/
+    auth/  observability/
+  envs/test/        # chaves de fase em test.tfvars
+    main.tf  test.tfvars
+Makefile
+  make bootstrap    # 1ª vez, estado local → S3
+  make up           # apply do ambiente
+  make backup       # pg_dump + export DynamoDB → S3 do bootstrap
+  make down         # backup + destroy do ambiente
+  make restore      # recarrega o último backup
+  make nuke         # aws-nuke na conta inteira (fim do teste)</pre>
+    </div>
+    <div>
+      <h3>Armadilhas resolvidas no código</h3>
+      <table class="stack"><thead><tr><th>Trava o destroy ou o apply</th><th>Como evita</th></tr></thead><tbody>
+        <tr><td>Log group criado pela Lambda fica órfão</td><td>Cada log group declarado no Terraform, retenção 7 dias</td></tr>
+        <tr><td>Nome de segredo preso por 7–30 dias</td><td>Chaves no Parameter Store (SecureString, grátis), não no Secrets Manager</td></tr>
+        <tr><td>Chave KMS própria: US$ 1/mês e espera pra apagar</td><td>Só chaves gerenciadas pela AWS</td></tr>
+        <tr><td>Bucket com objetos não apaga</td><td><code>force_destroy</code> = chave do ambiente (true no teste)</td></tr>
+        <tr><td>RDS pede snapshot final e tem proteção</td><td><code>skip_final_snapshot</code> e <code>deletion_protection</code> por variável; backup antes pelo <code>make down</code></td></tr>
+        <tr><td>Domínio do Cognito precisa ser único</td><td>Sufixo aleatório (<code>random_id</code>)</td></tr>
+        <tr><td>ENIs da Lambda na VPC demoram a sair</td><td>Só a API na VPC; timeouts de destroy ajustados</td></tr>
+        <tr><td>Certificado do CloudFront só em us-east-1</td><td>Provider com alias; no teste, domínio padrão do CloudFront (sem Route 53)</td></tr>
+      </tbody></table>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" style="background:var(--card)"><div class="in">
+  <h2>Caminho pra 100 mil: chaves, não redesenho</h2>
+  <div class="scroll"><table class="stack"><thead><tr><th>Chave</th><th>Liga quando</th><th>O que entra</th></tr></thead><tbody id="flags"></tbody></table></div>
+</div></section>
+
+<section class="band"><div class="in two">
+  <div>
+    <h2>Três fluxos</h2>
+    <p><b>Votação.</b> Link abre a web ou o app → CloudFront → Lambda da API (na VPC) grava o voto com escrita condicional no DynamoDB (idempotência + contador atômico do placar) e registra no Postgres em seguida. App faz polling curto só com a votação aberta.</p>
+    <p><b>Pedido com IA.</b> Rápido (resumo, escolher) é síncrono: CloudFront → Lambda de IA (fora da VPC) → Invoke da API pra buscar os dados → Gemini, Groq, OpenRouter, com cache por chave exata no DynamoDB. Lento vira job: API grava em <code>jobs</code>, o Streams acorda o worker, o resultado volta pro DynamoDB.</p>
+    <p><b>Check-in e push.</b> Evento “chegou” → API grava em <code>events</code> → Streams → worker de push (fora da VPC) → SNS → APNs e FCM.</p>
+  </div>
+  <div>
+    <h2>O que mudou desde a v1</h2>
+    <ul>
+      <li>Sem NAT de verdade: regra de dentro/fora da VPC, com endpoints de gateway</li>
+      <li>Sem RDS Proxy, ALB, WAF e API Gateway no teste (CloudFront → Function URL)</li>
+      <li>Voto com uma fonte da verdade pro placar (DynamoDB), sem recalcular via Streams</li>
+      <li>IA rápida síncrona; fila só pro lento; cache exato no lugar de pgvector</li>
+      <li>Cognito: free tier é de 10 mil usuários ativos, não 50 mil</li>
+      <li><code>db.t4g.micro</code> (Graviton) no lugar de t3</li>
+      <li>Plano Free da conta no teste; plano Paid só na produção</li>
+      <li>Alarmes em 4 camadas com freio automático</li>
+      <li>Rate limit de quem vota sem login: contador por IP/aparelho no DynamoDB (o WAF fica pra escala)</li>
+    </ul>
+  </div>
+</div></section>
+
+<section class="band" style="background:var(--card)"><div class="in">
+  <h2>Riscos abertos</h2>
+  <table class="stack"><thead><tr><th>Risco</th><th>Mitigação</th></tr></thead><tbody>
+    <tr><td>Conta nova pode vir com cota baixa de concorrência de Lambda</td><td>Pedir aumento de cota no primeiro dia; o freio usa concorrência 0, que funciona mesmo com cota baixa</td></tr>
+    <tr><td>Lista de serviços liberados no plano Free</td><td>Conferir RDS e Cost Anomaly Detection na lista oficial antes do primeiro apply</td></tr>
+    <tr><td>JWT do Cognito validado dentro da VPC sem internet</td><td>JWKS buscado no apply e passado à Lambda; reaplicar se a chave girar</td></tr>
+    <tr><td>Live Activity exige tipo próprio de push no APNs</td><td>Validar no SNS; se não suportar, o worker chama o APNs direto</td></tr>
+    <tr><td>Preços de São Paulo acima dos de us-east-1</td><td>Estimativas aqui são de ordem de grandeza; fechar na calculadora com sa-east-1</td></tr>
+  </tbody></table>
+  <p class="mute" style="margin-top:18px">Fontes: <a href="https://aws.amazon.com/free/faqs/">AWS Free Tier FAQ</a> · <a href="https://aws.amazon.com/aws-cost-management/aws-budgets/pricing">AWS Budgets pricing</a> · <a href="https://aws.amazon.com/cognito/pricing">Cognito pricing</a> · <a href="https://aws.amazon.com/rds/proxy/pricing">RDS Proxy pricing</a> · <a href="https://docs.aws.amazon.com/lambda/latest/dg/configuration-vpc-internet.html">Lambda na VPC e internet</a> · <a href="https://developer.hashicorp.com/terraform/language/backend/s3">Terraform S3 backend</a></p>
+</div></section>
+
+<script>
+{
+const N=(lane,b,s,flag,phase)=>({lane,b,s,flag,phase});
+const lanes=[['edge','Borda','CloudFront na frente de tudo'],['out','Fora da VPC','fala com a internet'],['vpc','Dentro da VPC','privado, sem rota pra internet'],['data','Dados gerenciados','acesso por endpoint grátis'],['cost','Guarda de custo','bootstrap, sobrevive ao destroy']];
+const nodes=[
+N('edge','CloudFront','web, API, IA e fotos num domínio; 1 TB e 10 mi req/mês grátis',null,'both'),
+N('edge','S3 · web','PWA, votante sem app, página de manutenção',null,'both'),
+N('edge','Route 53 + domínio','Universal Links e App Links','enable_custom_domain','scale'),
+N('edge','WAF','rate limit por IP na borda','enable_waf','scale'),
+N('out','Lambda · IA','resumo e escolha síncronos; Gemini → Groq → OpenRouter',null,'both'),
+N('out','Lambdas · workers','Places, push, fotos, jobs lentos (Streams e SQS)',null,'both'),
+N('out','Cognito Essentials','Google login; 10 mil usuários ativos grátis',null,'both'),
+N('out','SNS → APNs / FCM','push dos apps Swift e Kotlin',null,'both'),
+N('vpc','Lambda · API','arm64 512 MB, Fastify; Function URL atrás do CloudFront',null,'both'),
+N('vpc','RDS Postgres','db.t4g.micro Single-AZ, sub-rede de dados',null,'both'),
+N('vpc','NAT Gateway','1 por AZ','enable_nat','scale'),
+N('vpc','RDS Proxy','quando as conexões apertarem','enable_rds_proxy','scale'),
+N('vpc','ECS Fargate Spot + ALB','mesmo código da API','enable_fargate_api','scale'),
+N('vpc','Multi-AZ + réplica','RDS maior','rds_multi_az','scale'),
+N('data','DynamoDB','placar, sessões, jobs, cache do Google (TTL), rate limit',null,'both'),
+N('data','S3 · fotos','upload por URL pré-assinada, expiração por regra',null,'both'),
+N('data','Parameter Store','chaves dos LLMs e do Places (SecureString)',null,'both'),
+N('cost','Budgets + anomalia','orçamento da conta e por serviço',null,'both'),
+N('cost','Alarmes de uso','CloudWatch, minutos de atraso',null,'both'),
+N('cost','Freio','zera concorrência das Lambdas públicas',null,'both')];
+const flags=[['enable_custom_domain','App nativo publicado (Universal Links)','Route 53, certificado ACM'],['enable_waf','Abuso em votação aberta','WAF com regra de taxa por IP'],['enable_nat','Algo dentro da VPC precisar de internet','NAT por AZ'],['enable_rds_proxy','Conexões do RDS perto do limite','RDS Proxy'],['enable_fargate_api','Custo da Lambda da API maior que 2 tarefas Fargate 24/7 (somando ALB)','ECS Fargate Spot + ALB'],['rds_multi_az','Primeiro usuário pagante ou SLA','RDS Multi-AZ'],['rds_read_replica','Leitura dominando a CPU','Réplica de leitura'],['enable_flow_logs','Investigação de rede','VPC Flow Logs no S3'],['google_cache_ttl_days','Ir pra produção','Cache do Google só com o permitido']];
+const map=document.getElementById('map');
+const render=ph=>{map.innerHTML=lanes.map(([k,t,s])=>`<div class="lane ${k==='vpc'?'vpc':''}"><h3>${t}</h3><small>${s}</small>${nodes.filter(n=>n.lane===k).map(n=>{const on=n.phase==='both'||ph==='scale';return `<div class="node ${n.flag?'flag':''} ${on?'':'off'}"><b>${n.b}</b><span>${n.s}</span>${n.flag?`<i>${n.flag}${on?'':' · desligado'}</i>`:''}</div>`}).join('')}</div>`).join('')};
+render('test');
+const bt=document.getElementById('b-test'),bs=document.getElementById('b-scale');
+bt.onclick=()=>{bt.setAttribute('aria-pressed','true');bs.setAttribute('aria-pressed','false');render('test')};
+bs.onclick=()=>{bs.setAttribute('aria-pressed','true');bt.setAttribute('aria-pressed','false');render('scale')};
+document.getElementById('flags').innerHTML=flags.map(([a,b,c])=>`<tr><td><code>${a}</code></td><td>${b}</td><td>${c}</td></tr>`).join('');
+document.querySelectorAll('[data-copy]').forEach(b=>b.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent);b.textContent='Copiado'}catch(e){b.textContent='Não deu pra copiar'}}));
+}
+</script>
+</body>
+</html>

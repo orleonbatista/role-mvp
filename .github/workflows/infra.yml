@@ -50,6 +50,7 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
 
       - name: terraform
+        shell: bash # bash -eo pipefail: falha do terraform derruba o job mesmo com tee
         env:
           STACK: ${{ matrix.stack }}
           ACTION: ${{ github.event_name == 'pull_request' && 'plan' || github.event.client_payload.action || 'plan' }}
