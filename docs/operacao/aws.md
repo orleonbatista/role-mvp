@@ -89,6 +89,9 @@ invocar `role-freio` com `{"action":"off"}`. Plano Free: a conta fecha quando os
 | `column ... already exists` na partida | duas Lambdas migrando juntas (antes da trava) | já resolvido: `pg_advisory_lock` + `ADD COLUMN IF NOT EXISTS` |
 | App ainda fala com o PC | endereço em cache no aparelho (até 6 h) ou `start-role.ps1` republicou o túnel no `config/llm.json` | desligar a tarefa `role-gateway` no PC |
 | App no CloudFront: `/gw/api/*` 403 `{"error":"origin"}` | Lambda quente desde antes de `site_origin` existir no SSM | reciclar: qualquer `UpdateFunctionConfiguration` (ex.: mudar a descrição) na API e na IA |
-| App no CloudFront: "Não achei lugares", login Google some | chave do Places e cliente OAuth liberados só pro `github.io` | Google Cloud: incluir `https://dhobhlttkxyfi.cloudfront.net/*` nos referenciadores da chave e a origem nas origens JS do cliente OAuth |
+| App no CloudFront: "Não achei lugares", login Google some | domínio novo fora da chave do Places / cliente OAuth | já incluído em 04/12 (chave `role-web-places` e cliente `role-web-login`); domínio novo exige repetir |
+| App no CloudFront: `/gw/api/*` 403 em GET | GET da mesma origem não manda `Origin` | já resolvido: API e IA aceitam `Sec-Fetch-Site: same-origin` |
+| CloudFront mostra "Infra no ar. Rode make web" | apply regravou o placeholder do `index.html` | já resolvido (`ignore_changes = all`); republicar: qualquer push na `main` |
+| Fotos do Google com 429 | cota diária de fotos do Places estourada (E2E repetidos) | volta no dia seguinte; ajustar a cota no Google Cloud se for uso real |
 | IA cai com `gemini 503 high demand` | pico no Gemini e sem provedor reserva | pôr chave do Groq/OpenRouter em `/role/test/secrets/` |
 | `api.github.com/.../actions` 403 daqui | proxy do ambiente do Claude bloqueia a API de Actions | usar `dispatches` e check-runs |
