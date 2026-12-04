@@ -1,7 +1,7 @@
 // Placeholder da API até o port do llm-gateway/api.mjs (Fastify + @fastify/aws-lambda).
 // Já prova o caminho de rede: CloudFront -> Function URL -> Lambda na VPC -> DynamoDB pelo endpoint de gateway.
 // /api/health responde { ok, dynamo }. Invocar com { "action": "ping" } testa o Invoke vindo da Lambda de IA.
-import { DynamoDBClient, DescribeTableCommand } from '@aws-sdk/client-dynamodb'
+import { DynamoDBClient, GetItemCommand } from '@aws-sdk/client-dynamodb'
 
 const ddb = new DynamoDBClient({})
 
@@ -20,7 +20,7 @@ export async function handler(event) {
   if (path === '/api/health') {
     let dynamo = false
     try {
-      await ddb.send(new DescribeTableCommand({ TableName: process.env.TABLE }))
+      await ddb.send(new GetItemCommand({ TableName: process.env.TABLE, Key: { pk: { S: 'HEALTH' }, sk: { S: 'HEALTH' } } }))
       dynamo = true
     } catch (e) {
       console.error('dynamo', e.name)
