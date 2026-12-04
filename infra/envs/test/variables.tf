@@ -103,3 +103,15 @@ variable "extra_callback_urls" {
   type        = list(string)
   default     = ["http://localhost:5173/auth/callback"]
 }
+
+# Concorrência reservada por função: isola a API (rápida) da IA (lenta). -1 = sem reserva.
+# Só dá pra reservar com a cota da conta acima de 100 (pedido de 10 -> 1000 aberto em 04/12).
+# Atenção: o freio zera a concorrência; um apply durante o freio devolve estes valores.
+variable "api_reserved_concurrency" {
+  type    = number
+  default = -1
+}
+variable "ai_reserved_concurrency" {
+  type    = number
+  default = -1
+}

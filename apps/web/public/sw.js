@@ -12,7 +12,9 @@ self.addEventListener('push', (e) => {
 })
 self.addEventListener('notificationclick', (e) => {
   e.notification.close()
-  const url = new URL(e.notification.data?.url || '', self.location.origin).href
+  // caminho relativo ao escopo do app: o mesmo aviso abre certo no GitHub Pages (/role-mvp/) e no CloudFront (/)
+  const raw = String(e.notification.data?.url || '').replace(/^\/role-mvp\//, '')
+  const url = new URL(raw, self.registration.scope).href
   e.waitUntil((async () => {
     const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
     const same = all.find((c) => c.url.startsWith(self.registration.scope))

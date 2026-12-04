@@ -67,7 +67,7 @@ data "aws_iam_policy_document" "ai" {
   statement {
     sid       = "Secrets"
     actions   = ["ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath"]
-    resources = [local.secrets_arn, "arn:aws:ssm:${local.region}:${local.acct}:parameter/${var.project}/${var.env}/secrets"]
+    resources = [local.secrets_arn, "arn:aws:ssm:${local.region}:${local.acct}:parameter/${var.project}/${var.env}/secrets", "arn:aws:ssm:${local.region}:${local.acct}:parameter/${var.project}/${var.env}/config/*"]
   }
   statement {
     sid       = "CacheERateLimit"
@@ -87,16 +87,17 @@ resource "aws_iam_role_policy" "ai" {
 }
 
 resource "aws_lambda_function" "ai" {
-  function_name    = "${local.prefix}-ai"
-  role             = aws_iam_role.ai.arn
-  runtime          = "nodejs22.x"
-  architectures    = ["arm64"]
-  handler          = "index.handler"
-  filename         = data.archive_file.ai.output_path
-  source_code_hash = data.archive_file.ai.output_base64sha256
-  memory_size      = 256
-  timeout          = 30
-  environment { variables = local.common_env }
+  function_name                  = "${local.prefix}-ai"
+  role                           = aws_iam_role.ai.arn
+  runtime                        = "nodejs22.x"
+  architectures                  = ["arm64"]
+  handler                        = "index.handler"
+  filename                       = data.archive_file.ai.output_path
+  source_code_hash               = data.archive_file.ai.output_base64sha256
+  memory_size                    = 512
+  timeout                        = 45 # IA com fallback entre provedores; o CloudFront espera até 50 s
+  reserved_concurrent_executions = var.ai_reserved_concurrency
+  environment { variables = merge(local.common_env, { NODE_OPTIONS = "--enable-source-maps --disable-warning=ExperimentalWarning" }) }
   logging_config {
     log_format            = "JSON"
     application_log_level = "INFO"

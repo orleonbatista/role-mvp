@@ -1,6 +1,7 @@
 # Borda: uma distribuição CloudFront na frente de tudo.
 #   /            -> S3 do site (PWA + votante sem app), OAC
 #   /api/*       -> Function URL da API (cabeçalho secreto x-origin-verify)
+#   /gw/{extract,ask,pick,summary,health} -> Lambda de IA (fora da VPC, concorrência própria)
 #   /gw/*        -> mesma API, sem o prefixo: é a "URL do gateway" do app (config/llm.json), com /extract, /ask,
 #                   /summary, /media, /ics e /api/* — o mesmo contrato do backend que rodava no PC
 #   /ai/*        -> Function URL da IA (idem)
@@ -86,8 +87,11 @@ resource "aws_cloudfront_function" "spa" {
   publish = true
   code    = <<-JS
     function handler(event) {
-      var r = event.request;
-      if (r.uri.indexOf('.') === -1) r.uri = '/index.html';
+      var r = event.request, u = r.uri;
+      // páginas próprias (votante leve em /v/, laboratório em /lab/); o resto é a SPA
+      if (u === '/v' || u.indexOf('/v/') === 0) r.uri = '/v/index.html';
+      else if (u === '/lab' || u.indexOf('/lab/') === 0) r.uri = '/lab/index.html';
+      else if (u.indexOf('.') === -1) r.uri = '/index.html';
       return r;
     }
   JS
@@ -151,7 +155,7 @@ resource "aws_cloudfront_distribution" "this" {
       https_port             = 443
       origin_protocol_policy = "https-only"
       origin_ssl_protocols   = ["TLSv1.2"]
-      origin_read_timeout    = 30
+      origin_read_timeout    = 50
     }
     custom_header {
       name  = "x-origin-verify"
@@ -181,6 +185,26 @@ resource "aws_cloudfront_distribution" "this" {
     cache_policy_id          = data.aws_cloudfront_cache_policy.disabled.id
     origin_request_policy_id = data.aws_cloudfront_origin_request_policy.all_but_host.id
     compress                 = true
+  }
+
+  # IA na Lambda própria (fora da VPC): rotas lentas não disputam vaga com a API de dados.
+  # Vêm antes de /gw/* (o CloudFront usa o primeiro padrão que casa).
+  dynamic "ordered_cache_behavior" {
+    for_each = ["/gw/extract", "/gw/ask", "/gw/pick", "/gw/summary", "/gw/health"]
+    content {
+      path_pattern             = ordered_cache_behavior.value
+      target_origin_id         = "ai"
+      viewer_protocol_policy   = "https-only"
+      allowed_methods          = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
+      cached_methods           = ["GET", "HEAD"]
+      cache_policy_id          = data.aws_cloudfront_cache_policy.disabled.id
+      origin_request_policy_id = data.aws_cloudfront_origin_request_policy.all_but_host.id
+      compress                 = true
+      function_association {
+        event_type   = "viewer-request"
+        function_arn = aws_cloudfront_function.gw.arn
+      }
+    }
   }
 
   ordered_cache_behavior {
@@ -284,4 +308,17 @@ data "aws_iam_policy_document" "media" {
 resource "aws_s3_bucket_policy" "media" {
   bucket = var.media_bucket
   policy = data.aws_iam_policy_document.media.json
+}
+
+# Onde o app está publicado: a API e a IA leem site_origin (CORS); o deploy do app (pages.yml) lê bucket e distribuição.
+# Fora do estado sensível; String simples.
+resource "aws_ssm_parameter" "site" {
+  for_each = {
+    site_origin       = "https://${aws_cloudfront_distribution.this.domain_name}"
+    site_bucket       = aws_s3_bucket.site.bucket
+    site_distribution = aws_cloudfront_distribution.this.id
+  }
+  name  = "/${var.project}/${var.env}/config/${each.key}"
+  type  = "String"
+  value = each.value
 }
