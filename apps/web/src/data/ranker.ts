@@ -100,21 +100,34 @@ function parseWhen(tokens: string[], joined: string): When | undefined {
 const PLACE_KIND = '(?:estacao|metro|rua|avenida|av|praca|largo|parque|shopping|terminal|estadio|arena|teatro|universidade|faculdade|hospital|mercado)'
 const STOP = new Set(['seguro', 'segura', 'com', 'para', 'pra', 'e', 'que', 'ate', 'hoje', 'amanha', 'agora', 'onde', 'bom', 'boa', 'barato', 'barata',
   'pessoas', 'amigos', 'amigas', 'a', 'o', 'de', 'noite', 'tarde', 'segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado', 'domingo', 'tranquilo', 'legal', 'perto', 'proximo', 'r'])
-/** "perto da estação Brás" → "estacao bras"; null pra "perto de mim/casa" */
+const VENUE = /^(bar|bares|barzinho|boteco|botequim|restaurante|lugar|balada|pub|role|rolê|cervejaria|choperia|pra|para)$/
+/** "perto da estação Brás" → "estacao bras"; null pra "perto de mim/casa". Junta todas as ocorrências e fica com a
+ *  mais específica: em "bar perto da estacao bar pra tomar uma... perto da estacao sao miguel paulista" a primeira
+ *  ("estacao bar") é o próprio pedido, não um lugar */
 export function whereOf(raw: string): string | undefined {
-  const m = raw.match(new RegExp(`(?:perto|proximo|proxima|pertinho|do lado|ao lado|colado|vizinho)\\s+(?:a|da|do|de|ao|a\\s+)?\\s*(${PLACE_KIND}?\\s*[a-z0-9]+(?:\\s+[a-z0-9]+){0,3})`))
-    ?? raw.match(new RegExp(`(?:^|\\s)(?:na|no|em|pela|pelo)\\s+(${PLACE_KIND}\\s+[a-z0-9]+(?:\\s+[a-z0-9]+){0,3})`))
-    ?? raw.match(new RegExp(`(?:^|\\s)(${PLACE_KIND}\\s+[a-z0-9]+(?:\\s+[a-z0-9]+){0,2})`))
-  if (!m) return undefined
-  const words: string[] = []
-  for (const w of m[1].trim().split(/\s+/)) {
-    if (/^\d/.test(w) || (STOP.has(w) && words.length && !/^(estacao|metro|rua|avenida|av|praca|largo|parque)$/.test(words[words.length - 1]))) break
-    if (STOP.has(w) && !words.length) continue
-    words.push(w)
+  const res = [
+    new RegExp(`(?:perto|proximo|proxima|pertinho|do lado|ao lado|colado|vizinho)\\s+(?:a|da|do|de|ao|a\\s+)?\\s*(${PLACE_KIND}?\\s*[a-z0-9]+(?:\\s+[a-z0-9]+){0,3})`, 'g'),
+    new RegExp(`(?:^|\\s)(?:na|no|em|pela|pelo)\\s+(${PLACE_KIND}\\s+[a-z0-9]+(?:\\s+[a-z0-9]+){0,3})`, 'g'),
+    new RegExp(`(?:^|\\s)(${PLACE_KIND}\\s+[a-z0-9]+(?:\\s+[a-z0-9]+){0,3})`, 'g'),
+  ]
+  const cands: string[] = []
+  for (const re of res) {
+    for (const m of raw.matchAll(re)) {
+      const words: string[] = []
+      for (const w of m[1].trim().split(/\s+/)) {
+        if (/^\d/.test(w) || (STOP.has(w) && words.length && !/^(estacao|metro|rua|avenida|av|praca|largo|parque)$/.test(words[words.length - 1]))) break
+        if (STOP.has(w) && !words.length) continue
+        words.push(w)
+      }
+      // "estação bar", "perto do bar": a palavra depois do tipo é o que se procura, não um lugar
+      if (words.length && VENUE.test(words[new RegExp(`^${PLACE_KIND}$`).test(words[0]) ? 1 : 0] ?? '')) continue
+      const out = words.join(' ').trim()
+      if (!out || out.length < 3 || /^(mim|casa|aqui|daqui|voce|trabalho|minha regiao)$/.test(out) || new RegExp(`^${PLACE_KIND}$`).test(out)) continue
+      cands.push(out)
+    }
   }
-  const out = words.join(' ').trim()
-  if (!out || /^(mim|casa|aqui|daqui|voce|trabalho|minha regiao)$/.test(out) || out.length < 3) return undefined
-  return out
+  // mais palavras = mais específico; empate fica com a última menção (a pessoa costuma corrigir no fim)
+  return cands.reduce<string | undefined>((best, c) => (!best || c.split(' ').length >= best.split(' ').length ? c : best), undefined)
 }
 
 export function parseRequest(text: string): Criteria {
@@ -137,10 +150,16 @@ export function parseRequest(text: string): Criteria {
   if (g) groupSize = Number(g[1])
   if (!groupSize) groupSize = occasion === 'solo' ? 1 : occasion === 'date' ? 2 : /\bpais\b/.test(raw) ? 3 : 4
 
-  let hood = HOODS.find((h) => joined.includes(` ${norm(h)} `))
-  if (!hood) hood = HOOD_ALIAS.find(([a]) => joined.includes(` ${a} `))?.[1]
-  // referência fora dos bairros conhecidos ("perto da estação Brás", "no metrô Tatuapé"): o app geocodifica depois
-  const where = hood ? undefined : whereOf(raw)
+  // referência explícita ("perto da estação São Miguel Paulista") vale mais que bairro achado solto no texto: sem isso
+  // o apelido "paulista" (Av. Paulista → Consolação) casava dentro de "São Miguel Paulista"
+  const ref = whereOf(raw)
+  const inRef = (k: string) => !!ref && ` ${ref} `.includes(` ${k} `)
+  let hood = HOODS.find((h) => joined.includes(` ${norm(h)} `) && !inRef(norm(h)))
+  if (!hood) hood = HOOD_ALIAS.find(([a]) => joined.includes(` ${a} `) && !inRef(a))?.[1]
+  // bairro conhecido citado dentro da referência ("metrô Vila Madalena") vira o próprio bairro
+  if (!hood && ref) hood = HOODS.find((h) => inRef(norm(h)))
+  // referência fora dos bairros conhecidos: o app geocodifica depois
+  const where = hood ? undefined : ref
 
   const k = raw.match(/(?:ate|em|raio de|no maximo|max(?:imo)?|a)\s*(\d{1,2})\s*(?:km|quilometros?)\b/)
   const maxKm = k ? Math.min(30, Math.max(1, Number(k[1]))) : /minha regiao|perto de mim|perto de casa|aqui perto|perto daqui|do lado de casa/.test(raw) ? 5 : undefined
