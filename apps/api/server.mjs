@@ -8,7 +8,7 @@ import { moderationRules } from '../../packages/shared/src/llmPrompt.ts'
 import { deviceForLogin, isAdminReq, resolveSession, checkDeadlines, ogPage, photoFile, placePhotoFile, avatarFile, dropPushSub, hooks, pushSubsOf, adminKeyFile, similarExamples, googleLogin, insertReview, placeTexts, dataDir, handleApi, insertPlace, placeForModeration, purgeGoogleSnaps, validLatLng } from './api.mjs'
 import { geoFromCep, geoReverse } from './geo.mjs'
 import { createAi } from './ai.mjs'
-import { DEFAULT_ORIGINS, makeAllowedOrigin, send, who } from './http-util.mjs'
+import { DEFAULT_ORIGINS, makeAllowedOrigin, sameOrigin, send, who } from './http-util.mjs'
 import { createPush } from './push.mjs'
 import { track } from './pending.mjs'
 
@@ -120,7 +120,7 @@ const server = http.createServer(async (req, res) => {
     return res.end(ogPage(mm[1], new URL(req.url, 'http://x').search))
   }
   if (path.startsWith('/api/')) {
-    if (!origin) return send(res, 403, { error: 'origin' }, null)
+    if (!origin && !sameOrigin(req)) return send(res, 403, { error: 'origin' }, null)
     const ip = String(req.headers['cf-connecting-ip'] ?? req.socket.remoteAddress ?? '?')
     const write = req.method === 'POST'
     if (apiLimited(req, ip, write)) return send(res, 429, { error: 'rate_limited' }, origin)

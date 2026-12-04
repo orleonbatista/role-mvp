@@ -5,7 +5,7 @@
 import { screen } from '../../packages/shared/src/guard.ts'
 import { DESTAQUES, askBody, moderateBody, ollamaBody, pickBody, summaryBody } from '../../packages/shared/src/llmPrompt.ts'
 import { createLLM } from './providers.mjs'
-import { send, who } from './http-util.mjs'
+import { sameOrigin, send, who } from './http-util.mjs'
 
 export function createAi({ dataDir, similarExamples, placeTexts }) {
   const OLLAMA = process.env.OLLAMA_URL ?? 'http://127.0.0.1:11434'
@@ -54,7 +54,7 @@ export function createAi({ dataDir, similarExamples, placeTexts }) {
       return send(res, ok ? 200 : 503, { ok, model, gpu, providers, stats }, origin)
     }
     if (req.method !== 'POST' || (req.url !== '/extract' && req.url !== '/ask' && req.url !== '/pick' && req.url !== '/summary')) return send(res, 404, { error: 'not_found' }, origin)
-    if (!origin) return send(res, 403, { error: 'origin' }, null)
+    if (!origin && !sameOrigin(req)) return send(res, 403, { error: 'origin' }, null)
 
     const ip = String(req.headers['cf-connecting-ip'] ?? req.socket.remoteAddress ?? '?')
     if (limited(req, ip)) { stats.limited++; return send(res, 429, { error: 'rate_limited' }, origin) }

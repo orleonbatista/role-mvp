@@ -89,7 +89,8 @@ test('pedido → votação → limpeza', async ({ page }) => {
   const delReq = page.waitForResponse((r) => /\/api\/requests\/r-[^/]+\/delete/.test(r.url()), { timeout: 15_000 })
   await page.getByRole('alertdialog').getByRole('button', { name: 'Apagar pedido' }).click()
   expect((await delReq).ok(), 'pedido de teste apagado no servidor').toBeTruthy()
-  await expect(page).toHaveURL(/role-mvp\/?$/)
+  // início do app: /role-mvp/ no GitHub Pages, / no CloudFront
+  await expect(page).toHaveURL(/^https:\/\/[^/]+\/(role-mvp\/?)?$/)
   // central de notificações abre (vazia ou com avisos)
   await page.goto('notificacoes/')
   await expect(page.getByText('Notificações').first()).toBeVisible()

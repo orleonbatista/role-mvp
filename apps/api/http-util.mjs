@@ -23,3 +23,7 @@ export function makeAllowedOrigin(origins) {
 export const who = (req, ip) => { const k = String(req.headers['x-session'] || req.headers['x-device'] || ''); return k ? `k:${k.slice(0, 64)}` : `ip:${ip}` }
 
 export const DEFAULT_ORIGINS = 'https://orleonbatista.github.io,http://localhost:5173,http://localhost:4173'
+
+// GET da mesma origem não leva cabeçalho Origin (app servido pelo próprio CloudFront chamando /gw/api/*):
+// o navegador marca com Sec-Fetch-Site. Proteção contra site alheio, como o Origin; não é autenticação.
+export const sameOrigin = (req) => req.headers['sec-fetch-site'] === 'same-origin'
