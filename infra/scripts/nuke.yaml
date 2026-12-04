@@ -1,0 +1,21 @@
+# aws-nuke (ekristen/aws-nuke v3). Preencha o ID da conta de TESTE antes de rodar.
+# O próprio aws-nuke exige um alias de conta e se recusa a rodar em contas na blocklist.
+regions:
+  - us-east-2
+  - us-east-1
+  - global
+
+blocklist:
+  - "000000000000" # coloque aqui qualquer conta que NUNCA pode ser apagada
+
+accounts:
+  "PREENCHA_ID_DA_CONTA_DE_TESTE":
+    filters:
+      IAMUser:
+        - type: glob
+          value: "*" # mantém seus usuários; apague à mão se quiser
+      IAMRole:
+        - type: glob
+          value: "AWSServiceRoleFor*"
+        - type: glob
+          value: "AWSReservedSSO_*"
