@@ -12,7 +12,7 @@ const OLLAMA = process.env.OLLAMA_URL ?? 'http://127.0.0.1:11434'
 const CATALOG = {
   gemini: { name: 'Gemini', base: 'https://generativelanguage.googleapis.com/v1beta/openai', model: process.env.GEMINI_MODEL ?? 'gemini-3.5-flash-lite', env: 'GEMINI_API_KEY', extra: {},
     // pico de demanda (503) costuma ser por modelo: tenta os irmãos antes de desistir do Gemini
-    fallbacks: (process.env.GEMINI_FALLBACKS ?? 'gemini-2.5-flash-lite,gemini-2.5-flash').split(',').filter(Boolean) },
+    fallbacks: (process.env.GEMINI_FALLBACKS ?? 'gemini-3.1-flash-lite,gemini-3.5-flash').split(',').filter(Boolean) },
   groq: { name: 'Groq', base: 'https://api.groq.com/openai/v1', model: process.env.GROQ_MODEL ?? 'openai/gpt-oss-20b', env: 'GROQ_API_KEY', extra: { reasoning_effort: 'low' } },
   openrouter: { name: 'OpenRouter', base: 'https://openrouter.ai/api/v1', model: process.env.OPENROUTER_MODEL ?? 'openai/gpt-oss-20b:free', env: 'OPENROUTER_API_KEY', extra: {} },
 }
