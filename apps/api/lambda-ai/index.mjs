@@ -1,38 +1,64 @@
-// Placeholder da IA síncrona até o port do llm-gateway (/pick, /ask, /summary).
-// /ai/health confere: segredos no Parameter Store (só conta, nunca mostra valor) e o Invoke da API (de fora pra dentro).
-import { SSMClient, GetParametersByPathCommand } from '@aws-sdk/client-ssm'
-import { LambdaClient, InvokeCommand } from '@aws-sdk/client-lambda'
+// Lambda de IA: /health, /extract, /ask, /pick, /summary (ai.mjs), fora da VPC e com limite de concorrência
+// próprio. Uma fila de IA lenta não tira vaga da API de dados. O que o prompt precisa do banco (exemplos parecidos,
+// textos da comunidade sobre o lugar) vem da Lambda da API por Invoke: de fora pra dentro, nunca o contrário.
+import http from 'node:http'
+import { mkdirSync } from 'node:fs'
+import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda'
+import { forward, siteOrigins, ssmPath } from '../lambda-api/adapter.mjs'
+import { makeAllowedOrigin } from '../http-util.mjs'
 
-const ssm = new SSMClient({})
+const ENV = process.env.ENV ?? 'test'
+const DATA = '/tmp/data'
+const PORT = 8788
+const SECRET_ENV = { gemini_api_key: 'GEMINI_API_KEY', groq_api_key: 'GROQ_API_KEY', openrouter_api_key: 'OPENROUTER_API_KEY' }
 const lambda = new LambdaClient({})
-let secrets = null // cache em memória entre invocações
 
-async function loadSecrets() {
-  if (secrets) return secrets
-  const out = {}
-  let token
-  do {
-    const r = await ssm.send(new GetParametersByPathCommand({ Path: process.env.SECRETS_PATH, WithDecryption: true, NextToken: token }))
-    for (const p of r.Parameters ?? []) out[p.Name.split('/').pop()] = p.Value
-    token = r.NextToken
-  } while (token)
-  secrets = out
-  return out
+async function fromApi(payload, fallback) {
+  try {
+    const r = await lambda.send(new InvokeCommand({ FunctionName: process.env.API_FUNCTION, Payload: Buffer.from(JSON.stringify(payload)) }))
+    if (r.FunctionError) throw new Error(Buffer.from(r.Payload).toString().slice(0, 200))
+    return JSON.parse(Buffer.from(r.Payload).toString()) ?? fallback
+  } catch (e) {
+    // sem o banco a IA ainda responde (só perde os exemplos/textos da comunidade)
+    console.warn(JSON.stringify({ msg: 'aiContext falhou', kind: payload.kind, err: e.message }))
+    return fallback
+  }
 }
 
-const json = (statusCode, body) => ({ statusCode, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }, body: JSON.stringify(body) })
+let boot
+async function bootstrap() {
+  mkdirSync(DATA, { recursive: true })
+  const [secrets, config] = process.env.ROLE_SSM === 'off' ? [{}, {}] : await Promise.all([ssmPath(`/role/${ENV}/secrets/`), ssmPath(`/role/${ENV}/config/`)])
+  for (const [k, env] of Object.entries(SECRET_ENV)) if (secrets[k] && secrets[k] !== 'PREENCHER') process.env[env] ??= secrets[k]
+  siteOrigins(config)
+  const { createAi } = await import('../ai.mjs')
+  const ai = createAi({
+    dataDir: DATA,
+    similarExamples: (text) => fromApi({ action: 'aiContext', kind: 'examples', text }, []),
+    placeTexts: (id) => fromApi({ action: 'aiContext', kind: 'place', id }, { reviews: [], curadoria: [] }),
+  })
+  const allowedOrigin = makeAllowedOrigin(process.env.ALLOWED_ORIGINS.split(','))
+  const server = http.createServer(async (req, res) => {
+    const origin = allowedOrigin(req.headers.origin)
+    if (req.method === 'OPTIONS') {
+      res.writeHead(origin ? 204 : 403, origin ? {
+        'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'GET, POST',
+        'Access-Control-Allow-Headers': 'Content-Type, X-Device, X-Admin-Key, X-Session', 'Access-Control-Max-Age': '600', Vary: 'Origin',
+      } : {})
+      return res.end()
+    }
+    try { await ai.handle(req, res, origin) } catch (e) {
+      console.error(JSON.stringify({ msg: 'falha ia', err: e.message }))
+      if (!res.headersSent) { res.writeHead(500); res.end('{"error":"server"}') }
+    }
+  })
+  await new Promise((r) => server.listen(PORT, '127.0.0.1', r))
+}
 
 export async function handler(event) {
-  if ((event?.headers ?? {})['x-origin-verify'] !== process.env.ORIGIN_VERIFY) return json(403, { error: 'forbidden' })
-  if (event?.rawPath === '/ai/health') {
-    let keys = []
-    let api = false
-    try { keys = Object.keys(await loadSecrets()) } catch (e) { console.error('ssm', e.name) }
-    try {
-      const r = await lambda.send(new InvokeCommand({ FunctionName: process.env.API_FUNCTION, Payload: Buffer.from(JSON.stringify({ action: 'ping' })) }))
-      api = JSON.parse(Buffer.from(r.Payload).toString()).ok === true
-    } catch (e) { console.error('invoke', e.name) }
-    return json(200, { ok: true, secrets: keys.length, providers: keys.filter((k) => /key$/.test(k)), api })
-  }
-  return json(404, { error: 'not_found' })
+  if (event?.action === 'ping') return { ok: true, from: 'ai', env: ENV }
+  if ((event?.headers ?? {})['x-origin-verify'] !== process.env.ORIGIN_VERIFY) return { statusCode: 403, body: '{"error":"forbidden"}' }
+  boot ??= bootstrap().catch((e) => { boot = null; throw e })
+  await boot
+  return forward(event, PORT)
 }

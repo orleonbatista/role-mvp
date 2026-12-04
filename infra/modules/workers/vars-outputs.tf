@@ -37,3 +37,7 @@ output "ai_url_domain" { value = replace(replace(aws_lambda_function_url.ai.func
 output "worker_function_name" { value = aws_lambda_function.worker.function_name }
 output "worker_dlq_name" { value = aws_sqs_queue.worker_dlq.name }
 output "log_groups" { value = [aws_cloudwatch_log_group.ai.name, aws_cloudwatch_log_group.worker.name] }
+variable "ai_reserved_concurrency" {
+  type    = number
+  default = -1
+}

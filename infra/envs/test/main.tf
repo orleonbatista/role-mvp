@@ -70,42 +70,44 @@ module "auth" {
 }
 
 module "api" {
-  source           = "../../modules/api"
-  project          = var.project
-  env              = var.env
-  source_dir       = "${local.lambda_src}/dist/lambda-api" # npm run build:lambda (o CI faz antes do terraform)
-  subnet_ids       = module.network.app_subnet_ids
-  sg_id            = module.network.api_sg_id
-  db_endpoint      = module.data.db_endpoint
-  db_port          = module.data.db_port
-  db_name          = module.data.db_name
-  db_resource_id   = module.data.db_resource_id
-  table_name       = module.data.table_name
-  table_arn        = module.data.table_arn
-  media_bucket     = module.data.media_bucket
-  media_bucket_arn = module.data.media_bucket_arn
-  cognito_jwks     = module.auth.jwks
-  cognito_issuer   = module.auth.issuer
-  origin_verify    = random_password.origin_verify.result
-  memory_mb        = var.api_memory_mb
+  source               = "../../modules/api"
+  project              = var.project
+  env                  = var.env
+  source_dir           = "${local.lambda_src}/dist/lambda-api" # npm run build:lambda (o CI faz antes do terraform)
+  subnet_ids           = module.network.app_subnet_ids
+  sg_id                = module.network.api_sg_id
+  db_endpoint          = module.data.db_endpoint
+  db_port              = module.data.db_port
+  db_name              = module.data.db_name
+  db_resource_id       = module.data.db_resource_id
+  table_name           = module.data.table_name
+  table_arn            = module.data.table_arn
+  media_bucket         = module.data.media_bucket
+  media_bucket_arn     = module.data.media_bucket_arn
+  cognito_jwks         = module.auth.jwks
+  cognito_issuer       = module.auth.issuer
+  origin_verify        = random_password.origin_verify.result
+  memory_mb            = var.api_memory_mb
+  reserved_concurrency = var.api_reserved_concurrency
 }
 
 module "workers" {
-  source                = "../../modules/workers"
-  project               = var.project
-  env                   = var.env
-  ai_source_dir         = "${local.lambda_src}/lambda-ai"
-  worker_source_dir     = "${local.lambda_src}/lambda-worker"
-  table_name            = module.data.table_name
-  table_arn             = module.data.table_arn
-  table_stream_arn      = module.data.table_stream_arn
-  media_bucket          = module.data.media_bucket
-  media_bucket_arn      = module.data.media_bucket_arn
-  api_function_name     = module.api.function_name
-  api_function_arn      = module.api.function_arn
-  origin_verify         = random_password.origin_verify.result
-  google_cache_ttl_days = var.google_cache_ttl_days
-  daily_ai_limit        = var.daily_ai_limit
+  source                  = "../../modules/workers"
+  project                 = var.project
+  env                     = var.env
+  ai_source_dir           = "${local.lambda_src}/dist/lambda-ai"
+  worker_source_dir       = "${local.lambda_src}/lambda-worker"
+  table_name              = module.data.table_name
+  table_arn               = module.data.table_arn
+  table_stream_arn        = module.data.table_stream_arn
+  media_bucket            = module.data.media_bucket
+  media_bucket_arn        = module.data.media_bucket_arn
+  api_function_name       = module.api.function_name
+  ai_reserved_concurrency = var.ai_reserved_concurrency
+  api_function_arn        = module.api.function_arn
+  origin_verify           = random_password.origin_verify.result
+  google_cache_ttl_days   = var.google_cache_ttl_days
+  daily_ai_limit          = var.daily_ai_limit
 }
 
 module "web" {

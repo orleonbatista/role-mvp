@@ -62,3 +62,7 @@ variable "tick_enabled" {
   type    = bool
   default = true
 }
+variable "reserved_concurrency" {
+  type    = number
+  default = -1
+}

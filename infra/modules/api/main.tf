@@ -91,15 +91,16 @@ resource "aws_cloudwatch_log_group" "this" {
 }
 
 resource "aws_lambda_function" "this" {
-  function_name    = local.name
-  role             = aws_iam_role.this.arn
-  runtime          = "nodejs22.x"
-  architectures    = ["arm64"]
-  handler          = "index.handler"
-  filename         = data.archive_file.code.output_path
-  source_code_hash = data.archive_file.code.output_base64sha256
-  memory_size      = var.memory_mb
-  timeout          = 45 # IA com fallback entre provedores; o CloudFront espera até 50 s
+  function_name                  = local.name
+  role                           = aws_iam_role.this.arn
+  runtime                        = "nodejs22.x"
+  architectures                  = ["arm64"]
+  handler                        = "index.handler"
+  filename                       = data.archive_file.code.output_path
+  source_code_hash               = data.archive_file.code.output_base64sha256
+  memory_size                    = var.memory_mb
+  reserved_concurrent_executions = var.reserved_concurrency
+  timeout                        = 45 # IA com fallback entre provedores; o CloudFront espera até 50 s
 
   vpc_config {
     subnet_ids                  = var.subnet_ids

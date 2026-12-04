@@ -56,3 +56,53 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  # o mesmo app no CloudFront da AWS (raiz "/", API na mesma origem em /gw). Se o ambiente estiver destruído, pula.
+  aws:
+    runs-on: ubuntu-latest
+    env:
+      AWS_REGION: us-east-2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::160767497099:role/role-deploy
+          role-session-name: web-${{ github.run_id }}
+          aws-region: us-east-2
+      - id: env
+        run: |
+          get() { aws ssm get-parameter --name "/role/test/config/$1" --query Parameter.Value --output text 2>/dev/null || true; }
+          echo "origin=$(get site_origin)" >> "$GITHUB_OUTPUT"
+          echo "bucket=$(get site_bucket)" >> "$GITHUB_OUTPUT"
+          echo "dist=$(get site_distribution)" >> "$GITHUB_OUTPUT"
+      - if: steps.env.outputs.bucket == ''
+        run: echo "ambiente da AWS fora do ar; nada a publicar"
+      - if: steps.env.outputs.bucket != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - if: steps.env.outputs.bucket != ''
+        working-directory: apps/web
+        env:
+          BASE_PATH: /
+          VITE_LLM_CONFIG_URL: /config/llm.json
+          VITE_EVENTS_URL: https://raw.githubusercontent.com/${{ github.repository }}/main/config/eventos.json
+          VITE_PLACES_KEY: ${{ secrets.PLACES_KEY }}
+          VITE_MAPS_EMBED: '1'
+          VITE_GOOGLE_CLIENT_ID: 235507423712-egg04ho66g7e4o8v552nrb4dck494opm.apps.googleusercontent.com
+        run: |
+          npm ci
+          npm run build
+          mkdir -p dist/config
+          printf '{"enabled": true, "url": "%s/gw", "model": "AWS", "owner": "Orleon"}\n' "${{ steps.env.outputs.origin }}" > dist/config/llm.json
+      - if: steps.env.outputs.bucket != ''
+        working-directory: apps/web/dist
+        run: |
+          B="s3://${{ steps.env.outputs.bucket }}"
+          # arquivos com hash no nome: cache de 1 ano; o resto (index, sw, manifest, config): sempre revalida
+          aws s3 sync . "$B" --delete --only-show-errors --exclude '*' --include 'assets/*' --cache-control 'public, max-age=31536000, immutable'
+          aws s3 sync . "$B" --delete --only-show-errors --exclude 'assets/*' --cache-control 'no-cache'
+          aws cloudfront create-invalidation --distribution-id "${{ steps.env.outputs.dist }}" --paths '/*' --query Invalidation.Id --output text
+          echo "publicado em ${{ steps.env.outputs.origin }}"
