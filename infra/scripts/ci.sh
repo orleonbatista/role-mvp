@@ -35,6 +35,11 @@ esac
 # shellcheck disable=SC2206
 [[ -n "$EXTRA" ]] && VARS+=($EXTRA)
 
+# a Lambda da API é o backend do apps/api empacotado (pg, SDK, esbuild): monta antes do plan/apply
+if [[ "$STACK" == test && "$ACTION" != output ]]; then
+  (cd apps/api && npm ci --no-audit --no-fund --loglevel=error && node build.mjs --log-level=warning)
+fi
+
 cd "$DIR"
 terraform init -input=false -no-color -backend-config="bucket=$STATE_BUCKET" -backend-config="region=$AWS_REGION"
 

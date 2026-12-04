@@ -1,6 +1,8 @@
 # Borda: uma distribuição CloudFront na frente de tudo.
 #   /            -> S3 do site (PWA + votante sem app), OAC
 #   /api/*       -> Function URL da API (cabeçalho secreto x-origin-verify)
+#   /gw/*        -> mesma API, sem o prefixo: é a "URL do gateway" do app (config/llm.json), com /extract, /ask,
+#                   /summary, /media, /ics e /api/* — o mesmo contrato do backend que rodava no PC
 #   /ai/*        -> Function URL da IA (idem)
 #   /m/*         -> S3 de mídia (fotos), OAC, cache longo
 # Sem domínio próprio no teste (domínio padrão *.cloudfront.net, sem Route 53).
@@ -91,6 +93,20 @@ resource "aws_cloudfront_function" "spa" {
   JS
 }
 
+# /gw/x -> /x na origem da API
+resource "aws_cloudfront_function" "gw" {
+  name    = "${local.name}-gw"
+  runtime = "cloudfront-js-2.0"
+  publish = true
+  code    = <<-JS
+    function handler(event) {
+      var r = event.request;
+      r.uri = r.uri.replace(/^\/gw(?=\/|$)/, '') || '/';
+      return r;
+    }
+  JS
+}
+
 resource "aws_cloudfront_distribution" "this" {
   enabled             = true
   is_ipv6_enabled     = true
@@ -119,6 +135,7 @@ resource "aws_cloudfront_distribution" "this" {
       https_port             = 443
       origin_protocol_policy = "https-only"
       origin_ssl_protocols   = ["TLSv1.2"]
+      origin_read_timeout    = 50 # chamadas de IA esperam o provedor (até ~25 s cada, com fallback)
     }
     custom_header {
       name  = "x-origin-verify"
@@ -164,6 +181,21 @@ resource "aws_cloudfront_distribution" "this" {
     cache_policy_id          = data.aws_cloudfront_cache_policy.disabled.id
     origin_request_policy_id = data.aws_cloudfront_origin_request_policy.all_but_host.id
     compress                 = true
+  }
+
+  ordered_cache_behavior {
+    path_pattern             = "/gw/*"
+    target_origin_id         = "api"
+    viewer_protocol_policy   = "https-only"
+    allowed_methods          = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
+    cached_methods           = ["GET", "HEAD"]
+    cache_policy_id          = data.aws_cloudfront_cache_policy.disabled.id
+    origin_request_policy_id = data.aws_cloudfront_origin_request_policy.all_but_host.id
+    compress                 = true
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.gw.arn
+    }
   }
 
   ordered_cache_behavior {

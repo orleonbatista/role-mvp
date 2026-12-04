@@ -10,6 +10,7 @@ import { deviceForLogin, isAdminReq, resolveSession, checkDeadlines, ogPage, pho
 import { geoFromCep, geoReverse } from './geo.mjs'
 import { createLLM } from './providers.mjs'
 import { createPush } from './push.mjs'
+import { track } from './pending.mjs'
 
 const PORT = Number(process.env.PORT ?? 8787)
 const OLLAMA = process.env.OLLAMA_URL ?? 'http://127.0.0.1:11434'
@@ -42,10 +43,10 @@ hooks.notify = (e) => {
     const k = `${e.key}|${s.device}`
     if (!e.key.startsWith('d-') && now - (lastPush.get(k) ?? 0) < 120_000) continue
     lastPush.set(k, now)
-    void push.send(s, { title: e.title, body: e.body, url: `/role-mvp/${e.url}`, tag: e.key }).then((st) => {
+    void track(push.send(s, { title: e.title, body: e.body, url: `/role-mvp/${e.url}`, tag: e.key }).then((st) => {
       console.log(`[${new Date().toLocaleTimeString('pt-BR')}] push ${e.key} → ${st}`)
       if (st === 'gone') dropPushSub(s.endpoint)
-    })
+    }))
   }
 }
 const hits = new Map() // ip -> timestamps (ms)
@@ -409,11 +410,17 @@ const server = http.createServer(async (req, res) => {
 
 // termos do Google: só o place_id pode ficar guardado. Nome/bairro de lugares do Google que entraram em pedidos
 // (opções da votação) saem depois de 30 dias, a não ser que a comunidade tenha confirmado o lugar (catálogo).
-purgeGoogleSnaps()
-setInterval(purgeGoogleSnaps, 12 * 3600_000).unref()
-setInterval(checkDeadlines, 5 * 60_000).unref()
+// Na Lambda não há processo vivo: as rotinas rodam pela ação "tick" (agendada no EventBridge).
+export function tick() { purgeGoogleSnaps(); checkDeadlines() }
+const onLambda = Boolean(process.env.AWS_LAMBDA_FUNCTION_NAME)
+if (!onLambda) {
+  purgeGoogleSnaps()
+  setInterval(purgeGoogleSnaps, 12 * 3600_000).unref()
+  setInterval(checkDeadlines, 5 * 60_000).unref()
+}
 
-server.listen(PORT, process.env.HOST ?? '127.0.0.1', () => {
+export const listening = new Promise((resolve) => server.listen(PORT, process.env.HOST ?? '127.0.0.1', () => {
   console.log(`gateway do rolê em http://127.0.0.1:${PORT}  (modelo ${MODEL}, origens: ${ORIGINS.join(', ')})`)
-  console.log(`dados: SQLite em ${dataDir} · chave da curadoria em ${adminKeyFile}`)
-})
+  console.log(`dados: ${process.env.ROLE_DB === 'pg' ? 'Postgres' : 'SQLite'} em ${process.env.ROLE_DB === 'pg' ? process.env.DB_HOST : dataDir} · chave da curadoria em ${adminKeyFile}`)
+  resolve(PORT)
+}))

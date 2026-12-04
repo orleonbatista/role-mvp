@@ -2,9 +2,11 @@
 // servido pelo mesmo gateway/túnel do LLM em /api/*. Guarda só o que precisa ser COMPARTILHADO entre
 // aparelhos: pedidos, votos, sugestões, decisão, eventos enviados/curadoria, métricas, feedback e leads.
 // Catálogo, ranking e perfil continuam no aparelho (o app funciona sem backend e sincroniza quando ele está no ar).
-import { DatabaseSync } from 'node:sqlite'
+import { openDb } from './db.mjs'
+import { makeBlob } from './blob.mjs'
+import { track } from './pending.mjs'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -18,7 +20,8 @@ const ADMIN_KEY = readFileSync(KEY_FILE, 'utf8').trim()
 export const adminKeyFile = KEY_FILE
 export const dataDir = DATA
 
-const db = new DatabaseSync(join(DATA, 'role.db'))
+const db = openDb(DATA)
+const blob = makeBlob(DATA)
 db.exec(`
   PRAGMA journal_mode = WAL;
   CREATE TABLE IF NOT EXISTS requests (
@@ -561,7 +564,7 @@ const PHOTO_CAP = Number(process.env.ROLE_PHOTO_CAP_MB ?? 5000) * 1_000_000 // t
 function removePhoto(id) {
   const p = db.prepare('SELECT request_id FROM photos WHERE id = ?').get(id)
   if (!p) return
-  try { rmSync(join(DATA, 'photos', p.request_id, `${id}.jpg`), { force: true }) } catch { /* já foi */ }
+  blob.del(`photos/${p.request_id}/${id}.jpg`)
   db.prepare('DELETE FROM photos WHERE id = ?').run(id)
 }
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
@@ -586,36 +589,32 @@ function addPlacePhoto(placeId, source, device, buf) {
   if ((db.prepare('SELECT SUM(bytes) b FROM photos').get().b ?? 0) + (db.prepare('SELECT SUM(bytes) b FROM place_photos').get().b ?? 0) + buf.length > PHOTO_CAP) return null
   if (source === 'comunidade' && db.prepare("SELECT COUNT(*) n FROM place_photos WHERE place_id = ? AND source = 'comunidade'").get(placeId).n >= 30) return null
   const id = `pp-${randomBytes(6).toString('hex')}`
-  const dir = join(DATA, 'placephotos', placeId)
-  mkdirSync(dir, { recursive: true })
-  writeFileSync(join(dir, `${id}.jpg`), buf)
+  blob.put(`placephotos/${placeId}/${id}.jpg`, buf)
   db.prepare('INSERT INTO place_photos (id, place_id, source, device, bytes, at) VALUES (?, ?, ?, ?, ?, ?)').run(id, placeId, source, device, buf.length, Date.now())
-  Promise.resolve(hooks.scorePhoto ? hooks.scorePhoto(`data:image/jpeg;base64,${buf.toString('base64')}`) : null)
+  track(Promise.resolve(hooks.scorePhoto ? hooks.scorePhoto(`data:image/jpeg;base64,${buf.toString('base64')}`) : null)
     .then((r) => {
       const score = r && Number.isFinite(Number(r.nota)) ? Math.max(0, Math.min(10, Number(r.nota))) : 5
       const okUse = r ? r.serve !== false && score >= 5 : true
       db.prepare('UPDATE place_photos SET score = ?, reason = ?, status = ? WHERE id = ?').run(score, r ? String(r.motivo ?? '').slice(0, 120) : 'sem avaliação da IA', okUse ? 'ok' : 'recusada', id)
     })
-    .catch(() => db.prepare("UPDATE place_photos SET score = 5, reason = 'IA indisponível', status = 'ok' WHERE id = ?").run(id))
+    .catch(() => db.prepare("UPDATE place_photos SET score = 5, reason = 'IA indisponível', status = 'ok' WHERE id = ?").run(id)))
   return id
 }
 function removePlacePhoto(id) {
   const p = db.prepare('SELECT place_id FROM place_photos WHERE id = ?').get(id)
   if (!p) return
-  try { rmSync(join(DATA, 'placephotos', p.place_id, `${id}.jpg`), { force: true }) } catch { /* já foi */ }
+  blob.del(`placephotos/${p.place_id}/${id}.jpg`)
   db.prepare('DELETE FROM place_photos WHERE id = ?').run(id)
 }
 export function placePhotoFile(placeId, file) {
   if (!/^[A-Za-z0-9_-]{4,120}$/.test(placeId) || !/^pp-[a-f0-9]{12}\.jpg$/.test(file)) return null
-  const f = join(DATA, 'placephotos', placeId, file)
-  return existsSync(f) ? f : null
+  return blob.file(`placephotos/${placeId}/${file}`)
 }
 
 /** arquivo de uma foto (pro server.mjs servir em /media/); null se não existe */
 export function photoFile(requestId, file) {
   if (!/^r-[a-z0-9-]{1,24}$/.test(requestId) || !/^ph-[a-f0-9]{12}\.jpg$/.test(file)) return null
-  const f = join(DATA, 'photos', requestId, file)
-  return existsSync(f) ? f : null
+  return blob.file(`photos/${requestId}/${file}`)
 }
 
 /* ---------- rede social: apoio ---------- */
@@ -733,8 +732,7 @@ function notify(e) {
 const avatarVersion = (d) => { const v = parse(db.prepare('SELECT data FROM users WHERE device = ?').get(d)?.data ?? 'null')?.photoAt; return typeof v === 'number' ? v : null }
 export function avatarFile(pid) {
   if (!/^u-[a-f0-9]{16}$/.test(pid)) return null
-  const f = join(DATA, 'avatars', `${pid}.jpg`)
-  return existsSync(f) ? f : null
+  return blob.file(`avatars/${pid}.jpg`)
 }
 const handleOf = (d) => { const h = db.prepare('SELECT handle FROM users WHERE device = ?').get(d)?.handle; return h ? `@${h}` : null }
 const slugHandle = (h) => String(h ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/^@/, '').replace(/[^a-z0-9_.]/g, '').slice(0, 20)
@@ -779,14 +777,13 @@ function handlePeople(method, path, body, device, now) {
     const u = qp.getUser.get(device)
     if (!u) return bad('perfil', 403)
     const pid = pseudo(device)
-    const file = join(DATA, 'avatars', `${pid}.jpg`)
+    const file = `avatars/${pid}.jpg`
     const d = parse(u.data) ?? {}
-    if (body.data == null) { try { rmSync(file, { force: true }) } catch { /* */ } delete d.photoAt }
+    if (body.data == null) { blob.del(file); delete d.photoAt }
     else {
       const buf = Buffer.from(String(body.data).replace(/^data:image\/jpeg;base64,/, ''), 'base64')
       if (buf.length < 1000 || buf.length > 320_000 || buf[0] !== 0xff || buf[1] !== 0xd8) return bad('photo')
-      mkdirSync(join(DATA, 'avatars'), { recursive: true })
-      writeFileSync(file, buf)
+      blob.put(file, buf)
       d.photoAt = now
     }
     db.prepare('UPDATE users SET data = ? WHERE device = ?').run(JSON.stringify(d), device)
@@ -815,7 +812,7 @@ function handlePeople(method, path, body, device, now) {
       db.prepare('DELETE FROM leads WHERE device = ?').run(device)
       db.prepare('DELETE FROM events WHERE device = ?').run(device)
       for (const t of ['slots', 'rsvps', 'push_subs', 'sessions', 'blocks', 'lists']) db.prepare(`DELETE FROM ${t} WHERE device = ?`).run(device)
-      db.prepare('DELETE FROM friendships WHERE a = ? OR b = ?').run(device, device); db.prepare('DELETE FROM inbox WHERE device = ?').run(device); try { rmSync(join(DATA, 'avatars', `${pseudo(device)}.jpg`), { force: true }) } catch { /* */ } db.prepare("UPDATE group_messages SET name = 'Alguém' WHERE device = ?").run(device)
+      db.prepare('DELETE FROM friendships WHERE a = ? OR b = ?').run(device, device); db.prepare('DELETE FROM inbox WHERE device = ?').run(device); blob.del(`avatars/${pseudo(device)}.jpg`); db.prepare("UPDATE group_messages SET name = 'Alguém' WHERE device = ?").run(device)
       db.prepare("UPDATE messages SET voter = 'Alguém' WHERE device = ?").run(device)
       db.exec('COMMIT')
     } catch (e) { db.exec('ROLLBACK'); throw e }
@@ -1060,9 +1057,7 @@ export function handleApi(method, path, req, body) {
     if (db.prepare('SELECT COUNT(*) n FROM photos WHERE request_id = ?').get(m[1]).n >= 40) return bad('too_many')
     if ((db.prepare('SELECT SUM(bytes) b FROM photos').get().b ?? 0) + buf.length > PHOTO_CAP) return bad('disk_full', 507)
     const id = `ph-${randomBytes(6).toString('hex')}`
-    const dir = join(DATA, 'photos', m[1])
-    mkdirSync(dir, { recursive: true })
-    writeFileSync(join(dir, `${id}.jpg`), buf)
+    blob.put(`photos/${m[1]}/${id}.jpg`, buf)
     const voter = str(body.voter, 40) || 'Alguém'
     db.prepare('INSERT INTO photos (id, request_id, device, voter, bytes, at) VALUES (?, ?, ?, ?, ?, ?)').run(id, m[1], device, voter, buf.length, now)
     // a pessoa autorizou mostrar na ficha do lugar escolhido: vira foto da comunidade (passa pela nota da IA)
@@ -1437,7 +1432,7 @@ export function handleApi(method, path, req, body) {
         const t = parse(r.data)?.text ?? ''
         if (!t.startsWith('[E2E]')) feed.push({ kind: 'request', who: card(r.author_device), requestId: r.id, text: t.slice(0, 120), at: r.created_at })
       }
-      for (const v of db.prepare(`SELECT v.request_id, v.device, MAX(v.at) at, r.data FROM votes v JOIN requests r ON r.id = v.request_id WHERE v.device IN (${ph}) AND r.author_device != v.device GROUP BY v.request_id, v.device ORDER BY at DESC LIMIT 15`).all(...friends)) {
+      for (const v of db.prepare(`SELECT v.request_id, v.device, MAX(v.at) at, r.data FROM votes v JOIN requests r ON r.id = v.request_id WHERE v.device IN (${ph}) AND r.author_device != v.device GROUP BY v.request_id, v.device, r.data ORDER BY at DESC LIMIT 15`).all(...friends)) {
         const t = parse(v.data)?.text ?? ''
         if (!t.startsWith('[E2E]')) feed.push({ kind: 'voted', who: card(v.device), requestId: v.request_id, text: t.slice(0, 120), at: v.at })
       }
