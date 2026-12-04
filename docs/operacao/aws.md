@@ -61,7 +61,25 @@ Parameter Store, SecureString, em `/role/test/secrets/*`: `gemini_api_key`, `goo
 OpenRouter vazios). Fora do Terraform: sobrevivem ao destroy e não vão pro estado. Para trocar: secrets do
 GitHub + `action=secrets`, ou upload temporário via link pré-assinado (o caminho usado em 04/12).
 
-## Custo
+## Google Maps Platform (cotas = teto do gratuito)
+
+Projeto `role-mvp`. O Google só limita por dia; o gratuito é por mês e por SKU. Teto diário = grátis do mês ÷ 31,
+contando o SKU mais caro que cada método pode cair (04/12):
+
+| Método | Por dia | SKU de pior caso | Grátis/mês |
+|---|---|---|---|
+| Places `SearchTextRequest` | 32 | Text Search Enterprise + Atmosphere (campos de bar/música/horário) | 1.000 |
+| Places `GetPhotoMediaRequest` | 32 | Place Details Photos | 1.000 |
+| Places `GetPlaceRequest` | 32 | Place Details Enterprise + Atmosphere (avaliações, "serve") | 1.000 |
+| Places `SearchNearbyRequest` | 30 | Nearby Enterprise + Atmosphere | 1.000 |
+| Places `AutocompletePlacesRequest` | 300 | Autocomplete (Essentials) | 10.000 |
+| Maps Static (sem assinatura) | 322 | Static Maps (Essentials) | 10.000 |
+| Maps Embed | sem limite | grátis | — |
+
+Busca e fotos ficam curtas (~10–15 pedidos de rolê por dia no app todo). Para folga sem perder o teto: buscas
+básicas com campos Pro (5.000/mês) e chamadas ao Google por um proxy na API com contador mensal por SKU.
+
+
 
 | Camada | Gatilho | Ação |
 |---|---|---|
