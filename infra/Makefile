@@ -43,9 +43,9 @@ health: ## Testa CloudFront -> API (VPC) -> DynamoDB e CloudFront -> IA -> Invok
 	echo "$$URL"; curl -fsS "$$URL/api/health"; echo; curl -fsS "$$URL/ai/health"; echo
 
 web: ## Publica o front (build do Vite) no S3 e invalida o cache
-	cd .. && npm run build -- --base=/
+	cd ../apps/web && npm run build -- --base=/
 	BUCKET=$$(cd $(ENV_DIR) && $(TF) output -raw site_bucket); DIST=$$(cd $(ENV_DIR) && $(TF) output -raw distribution_id); \
-	aws s3 sync ../dist "s3://$$BUCKET" --delete --exclude manutencao.html && \
+	aws s3 sync ../apps/web/dist "s3://$$BUCKET" --delete --exclude manutencao.html && \
 	aws cloudfront create-invalidation --distribution-id "$$DIST" --paths '/*' >/dev/null && echo "publicado"
 
 freio-on: ## Aciona o freio à mão (concorrência 0 nas Lambdas públicas)

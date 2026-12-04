@@ -103,6 +103,6 @@ make nuke             # fim do teste: apaga tudo na conta (aws-nuke; preencha sc
 
 ## O que ainda falta (fora da infra)
 
-- Port do `llm-gateway` (SQLite → Postgres, Fastify com `@fastify/aws-lambda`) para `lambda/api`, `lambda/ai` e `lambda/worker`; hoje são placeholders que só provam a rede.
+- Port do `apps/api` (SQLite → Postgres, Fastify com `@fastify/aws-lambda`) para `lambda/api`, `lambda/ai` e `lambda/worker`; hoje são placeholders que só provam a rede.
 - Migração de esquema (`make migrate`, invocando a API) e criação do usuário `role_app` com `GRANT rds_iam`.
 - Plataformas do SNS para push (APNs/FCM) depois de `make secrets`.

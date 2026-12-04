@@ -43,10 +43,12 @@ locals {
   acct   = data.aws_caller_identity.me.account_id
   emails = length(var.alert_emails) > 0 ? var.alert_emails : split(",", nonsensitive(data.aws_ssm_parameter.alert_emails.value))
   # GitHub emite sub legado ou imutável (repos criados após 15/07/2026 levam os IDs numéricos)
-  github_subs = var.github_repo == "" ? [] : [
-    "repo:${var.github_repo}:*",
-    "repo:${split("/", var.github_repo)[0]}@${var.github_owner_id}/${split("/", var.github_repo)[1]}@${var.github_repo_id}:*",
+  # só a main (dispatch/push) e PRs do próprio repo; PR de fork não recebe token
+  github_repo_ids = var.github_repo == "" ? [] : [
+    var.github_repo,
+    "${split("/", var.github_repo)[0]}@${var.github_owner_id}/${split("/", var.github_repo)[1]}@${var.github_repo_id}",
   ]
+  github_subs = flatten([for r in local.github_repo_ids : ["repo:${r}:ref:refs/heads/main", "repo:${r}:pull_request"]])
 }
 
 # ---------------------------------------------------------------- estado
