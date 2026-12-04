@@ -23,7 +23,7 @@ jobs:
       - name: Verifica /api/health (3 tentativas)
         id: health
         run: |
-          URL=$(curl -fsS "https://raw.githubusercontent.com/${{ github.repository }}/main/llm.json" | jq -r '.url // empty')
+          URL=$(curl -fsS "https://raw.githubusercontent.com/${{ github.repository }}/main/config/llm.json" | jq -r '.url // empty')
           echo "url=$URL" >> "$GITHUB_OUTPUT"
           ok=0
           for i in 1 2 3; do

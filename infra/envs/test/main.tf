@@ -24,7 +24,7 @@ provider "aws" {
 }
 
 locals {
-  lambda_src = "${path.module}/../../lambda"
+  lambda_src = "${path.module}/../../../apps/api"
 }
 
 # Segredo compartilhado entre CloudFront e as Function URLs.
@@ -73,7 +73,7 @@ module "api" {
   source           = "../../modules/api"
   project          = var.project
   env              = var.env
-  source_dir       = "${local.lambda_src}/api"
+  source_dir       = "${local.lambda_src}/lambda-api"
   subnet_ids       = module.network.app_subnet_ids
   sg_id            = module.network.api_sg_id
   db_endpoint      = module.data.db_endpoint
@@ -94,8 +94,8 @@ module "workers" {
   source                = "../../modules/workers"
   project               = var.project
   env                   = var.env
-  ai_source_dir         = "${local.lambda_src}/ai"
-  worker_source_dir     = "${local.lambda_src}/worker"
+  ai_source_dir         = "${local.lambda_src}/lambda-ai"
+  worker_source_dir     = "${local.lambda_src}/lambda-worker"
   table_name            = module.data.table_name
   table_arn             = module.data.table_arn
   table_stream_arn      = module.data.table_stream_arn

@@ -23,14 +23,17 @@ jobs:
         with:
           node-version: 24
           cache: npm
+          cache-dependency-path: apps/web/package-lock.json
       - run: npm ci
+        working-directory: apps/web
       - run: npm run build
+        working-directory: apps/web
         env:
           BASE_PATH: /${{ github.event.repository.name }}/
-          # endereço atual do túnel até o LLM no PC (llm.json na raiz do repo; lido em tempo de execução)
-          VITE_LLM_CONFIG_URL: https://raw.githubusercontent.com/${{ github.repository }}/main/llm.json
-          VITE_EVENTS_URL: https://raw.githubusercontent.com/${{ github.repository }}/main/eventos.json
-          # chave restrita ao domínio + só Places API + cotas diárias no Google Cloud (ver docs/05-operacao.md)
+          # endereço atual do túnel até o LLM no PC (config/llm.json; lido em tempo de execução)
+          VITE_LLM_CONFIG_URL: https://raw.githubusercontent.com/${{ github.repository }}/main/config/llm.json
+          VITE_EVENTS_URL: https://raw.githubusercontent.com/${{ github.repository }}/main/config/eventos.json
+          # chave restrita ao domínio + só Places API + cotas diárias no Google Cloud (ver docs/operacao/pc-legado.md)
           VITE_PLACES_KEY: ${{ secrets.PLACES_KEY }}
           # mapa embutido na ficha (Maps Embed API: sem custo, liberada na mesma chave)
           VITE_MAPS_EMBED: '1'
@@ -38,10 +41,11 @@ jobs:
           VITE_GOOGLE_CLIENT_ID: 235507423712-egg04ho66g7e4o8v552nrb4dck494opm.apps.googleusercontent.com
       # SPA: qualquer rota desconhecida (ex.: /r/abc) cai no app
       - run: cp dist/index.html dist/404.html
+        working-directory: apps/web
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: dist
+          path: apps/web/dist
 
   deploy:
     needs: build

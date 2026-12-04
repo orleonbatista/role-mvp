@@ -9,7 +9,7 @@ on:
   repository_dispatch:
     types: [infra]
   pull_request:
-    paths: ['infra/**', '.github/workflows/infra.yml']
+    paths: ['infra/**', 'apps/api/**', 'packages/shared/**', '.github/workflows/infra.yml']
 
 permissions:
   id-token: write

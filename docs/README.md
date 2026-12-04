@@ -3,20 +3,39 @@
 App de rolês decididos em grupo: alguém descreve o que quer ("aniversário pra 14 sábado em Pinheiros,
 até R$ 90"), a IA e a comunidade sugerem lugares, o grupo vota por um link e o rolê fecha.
 
+## Produto
+
 | Documento | Para que serve |
 |---|---|
-| [01 · Visão de produto](01-visao-produto.md) | Problema, proposta, público, princípios, o que não é |
-| [02 · Funcionalidades](02-funcionalidades.md) | Inventário completo do que o MVP faz, por área |
-| [03 · Jornadas, passo a passo](03-jornadas.md) | 14 jornadas com passos, dados de teste (E2E e API) e gaps |
-| [04 · Arquitetura](04-arquitetura.md) | Stack, camadas, offline-first, sincronização, links, IA, segurança |
-| [05 · Operação](05-operacao.md) | Rodar local, publicar, gateway/túnel, backend, curadoria, backup, problemas comuns |
-| [06 · Métricas](06-metricas.md) | Eventos rastreados, funil, painel /testes, o que observar no teste com amigos |
-| [07 · Roadmap](07-roadmap.md) | Fases, critérios de avanço e backlog priorizado |
-| [08 · Modelo de negócio](08-modelo-de-negocio.md) | Mercado, cases, receitas, custos, unit economics, riscos |
-| [09 · Decisões](09-decisoes.md) | Registro das decisões técnicas e de produto (e por quê) |
+| [Visão](produto/visao.md) | Problema, proposta, público, princípios, o que não é |
+| [Funcionalidades](produto/funcionalidades.md) | Inventário do que o MVP faz, por área |
+| [Jornadas, passo a passo](produto/jornadas.md) | Jornadas com passos, dados de teste (E2E e API) e gaps |
+| [Métricas](produto/metricas.md) | Eventos rastreados, funil, painel /testes |
+| [Roadmap](produto/roadmap.md) | Fases, critérios de avanço e backlog |
+| [Modelo de negócio](produto/modelo-de-negocio.md) | Mercado, receitas, custos, unit economics, riscos |
 
-Estado atual (27/11/2026): PWA publicado no GitHub Pages (`https://orleonbatista.github.io/role-mvp/`), servidor
-Node + SQLite no PC do Orleon atrás de túnel Cloudflare, IA na nuvem com fallback local, lugares reais do Google e
-catálogo da comunidade. Camada social (@, amigos, turmas, notificações) e caixa de ferramentas no ar.
-- [10 · Plano de uso do Google Places](10-plano-google.md): custo por fase, armazenamento e campos na experiência
-- [11 · Integrações com outros apps e app nativo](11-integracoes-e-nativo.md): viabilidade, DoR e DoD de cada integração (PWA e Swift/Kotlin)
+## Arquitetura
+
+| Documento | Para que serve |
+|---|---|
+| [App (PWA)](arquitetura/app.md) | Stack, camadas, local-first, sincronização, links, IA, segurança |
+| [AWS](arquitetura/aws.md) | Infra de nuvem: rede, dados, Lambdas, borda, custo, caminho pra 100 mil |
+| [Google Places](arquitetura/google-places.md) | Custo por fase, armazenamento e campos usados |
+| [Integrações e app nativo](arquitetura/integracoes-e-nativo.md) | Viabilidade, DoR e DoD de cada integração |
+
+## Operação
+
+| Documento | Para que serve |
+|---|---|
+| [AWS](operacao/aws.md) | Pipeline, plan/apply/destroy, segredos, alarmes e freio de custo, problemas comuns |
+| [PC (legado)](operacao/pc-legado.md) | Servidor no PC com túnel: rodar local, publicar, curadoria, backup |
+
+## Decisões
+
+| Documento | Para que serve |
+|---|---|
+| [Registro de decisões](adr/registro.md) | Decisões técnicas e de produto, e por quê |
+
+Estado atual (04/12/2026): PWA no GitHub Pages; backend no PC do Orleon (túnel Cloudflare) em transição para a
+AWS (`us-east-2`, Lambda + RDS Postgres + DynamoDB, tudo em Terraform). Estrutura do repositório no
+[README da raiz](../README.md#estrutura).

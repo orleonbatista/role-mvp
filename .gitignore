@@ -3,7 +3,12 @@ dist
 *.log
 .env.local
 .env.*.local
-llm-gateway/data/
+tsconfig.tsbuildinfo
+out/
 playwright-report/
 test-results/
 audit-out/
+# dados do servidor local (banco, fotos, chaves) — nunca no git
+apps/api/data/
+llm-gateway/data/
+apps/api/dist/
