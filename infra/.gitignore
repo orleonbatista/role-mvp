@@ -1,0 +1,12 @@
+.terraform/
+.terraform.lock.hcl.bak
+*.tfstate
+*.tfstate.*
+*.tfplan
+.build/
+crash.log
+# específicos de cada conta
+bootstrap/backend.tf
+bootstrap/bootstrap.auto.tfvars
+*.auto.tfvars
+!*.auto.tfvars.example

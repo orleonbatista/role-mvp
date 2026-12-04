@@ -1,0 +1,4 @@
+# Copie para bootstrap.auto.tfvars (ignorado pelo git) e ajuste.
+alert_emails       = ["seu-email@exemplo.com"]
+github_repo        = "orleonbatista/role-mvp"
+monthly_budget_usd = 30 # RDS t4g.micro consome ~US$ 15-25/mês de crédito; o resto cabe no Always Free
