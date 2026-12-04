@@ -35,6 +35,7 @@ async function ssmPath(path) {
 }
 
 let boot
+const ensureBoot = () => (boot ??= bootstrap().catch((e) => { boot = null; throw e }))
 async function bootstrap() {
   mkdirSync(DATA, { recursive: true })
   // ROLE_SSM=off: teste local do pacote (sem AWS)
@@ -44,9 +45,19 @@ async function bootstrap() {
   const missing = Object.keys(STATE_FILES).filter((k) => !state[k])
   // sem o estado do PC o api.mjs gera chaves novas em /tmp (somem a cada partida): avisa alto
   if (missing.length) console.warn(JSON.stringify({ msg: 'estado ausente no SSM; gerando efêmero', missing }))
-  const srv = await import('../server.mjs')
-  await srv.listening
-  return srv
+  // confere o banco antes de carregar o api.mjs: um módulo ES que falha na carga fica com o erro em cache
+  // e o contêiner nunca mais se recupera
+  const { callSync } = await import('../bridge.mjs')
+  callSync('get', ['SELECT 1 AS ok', []])
+  try {
+    const srv = await import('../server.mjs')
+    await srv.listening
+    return srv
+  } catch (e) {
+    console.error(JSON.stringify({ msg: 'falha ao carregar o backend; reciclando o contêiner', err: e.message }))
+    setTimeout(() => process.exit(1), 50)
+    throw e
+  }
 }
 
 const BIN = /^(image\/|application\/octet-stream|font\/)/
@@ -86,8 +97,7 @@ export async function handler(event, context) {
   if (event?.action) return action(event)
   const headers = event?.headers ?? {}
   if (headers['x-origin-verify'] !== process.env.ORIGIN_VERIFY) return { statusCode: 403, body: '{"error":"forbidden"}' }
-  boot ??= bootstrap().catch((e) => { boot = null; throw e })
-  await boot
+  await ensureBoot()
   const out = await forward(event)
   // push e nota de foto continuam depois da resposta: segura o contêiner um pouco pra não congelar no meio
   const { drain } = await import('../pending.mjs')
@@ -98,9 +108,9 @@ export async function handler(event, context) {
 async function action(ev) {
   switch (ev.action) {
     case 'ping': return { ok: true, from: 'api', env: ENV }
-    case 'tick': { boot ??= bootstrap(); const srv = await boot; srv.tick(); return { ok: true } }
+    case 'tick': { const srv = await ensureBoot(); srv.tick(); return { ok: true } }
     case 'migrate': return (await import('./admin.mjs')).migrate(ev)
-    case 'import': { boot ??= bootstrap(); await boot; return (await import('./admin.mjs')).importDump(ev) }
+    case 'import': { await ensureBoot(); return (await import('./admin.mjs')).importDump(ev) }
     case 'sql': return (await import('./admin.mjs')).sql(ev)
     default: return { ok: false, error: 'acao_desconhecida' }
   }
