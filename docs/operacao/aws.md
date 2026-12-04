@@ -61,38 +61,26 @@ Parameter Store, SecureString, em `/role/test/secrets/*`: `gemini_api_key`, `goo
 OpenRouter vazios). Fora do Terraform: sobrevivem ao destroy e não vão pro estado. Para trocar: secrets do
 GitHub + `action=secrets`, ou upload temporário via link pré-assinado (o caminho usado em 04/12).
 
-## Google Maps Platform (cotas = teto do gratuito)
+## Google Maps Platform: teto mensal no servidor + cota diária folgada
 
-Projeto `role-mvp`. O Google só limita por dia; o gratuito é por mês e por SKU. Teto diário = grátis do mês ÷ 31,
-contando o SKU mais caro que cada método pode cair (04/12):
+**Teto (o que garante o grátis):** antes de cada chamada paga ao Google, o app reserva em
+`POST /api/google/reserve {sku}`; a API soma no mês (tabela `google_usage`, mês do Brasil) e recusa acima de 90%
+do grátis daquele SKU. Recusou → o app não chama o Google e segue com curados/OSM. Servidor fora do ar → também
+não chama (o teto vale mais que a busca). Uso do mês: `GET /api/google/usage`.
 
-| Método | Por dia | SKU de pior caso | Grátis/mês |
+| SKU (`sku`) | Onde | Grátis/mês | Teto (90%) |
 |---|---|---|---|
-| Places `SearchTextRequest` | 32 | Text Search Enterprise + Atmosphere (campos de bar/música/horário) | 1.000 |
-| Places `GetPhotoMediaRequest` | 32 | Place Details Photos | 1.000 |
-| Places `GetPlaceRequest` | 32 | Place Details Enterprise + Atmosphere (avaliações, "serve") | 1.000 |
-| Places `SearchNearbyRequest` | 30 | Nearby Enterprise + Atmosphere | 1.000 |
-| Places `AutocompletePlacesRequest` | 300 | Autocomplete (Essentials) | 10.000 |
-| Maps Static (sem assinatura) | 322 | Static Maps (Essentials) | 10.000 |
-| Maps Embed | sem limite | grátis | — |
+| `text_pro` | busca básica e "Indicar/Sugerir" (campos Pro, sem preço/nota) | 5.000 | 4.500 |
+| `text_ent_atm` | busca rica do pedido (nota, horário, cerveja, música…) | 1.000 | 900 |
+| `details_ent_atm` | ficha ao vivo (avaliações, o que serve) | 1.000 | 900 |
+| `photo` | fotos do Google nos cards | 1.000 | 900 |
+| `static` | mapa das opções | 10.000 | 9.000 |
+| — | achar place_id ("IDs only") e mapa embutido | sem custo | — |
 
-Busca e fotos ficam curtas (~10–15 pedidos de rolê por dia no app todo). Para folga sem perder o teto: buscas
-básicas com campos Pro (5.000/mês) e chamadas ao Google por um proxy na API com contador mensal por SKU.
-
-
-
-| Camada | Gatilho | Ação |
-|---|---|---|
-| Orçamento da conta | US$ 15/mês, consumo real sem crédito: 1º centavo, 50%, previsão 100% | e-mail |
-| Orçamento da conta | 100% real | **freio** + Deny no papel de deploy |
-| Orçamentos por serviço | 80% de cada | e-mail |
-| Anomalia | impacto ≥ US$ 1 | e-mail |
-| Uso (CloudWatch) | Lambda > 25 mil/dia por função; logs > 130 MB/dia; DynamoDB > 70%; DLQ; RDS CPU, disco e crédito | e-mail |
-| Uso crítico | um dia de Lambda em 1 h | **freio** |
-
-O freio zera a concorrência das Lambdas com tag `kill=true` (CloudFront mostra a página de manutenção). Religar:
-invocar `role-freio` com `{"action":"off"}`. Plano Free: a conta fecha quando os créditos acabam (US$ 180 em
-04/12) ou em 04/06/2027.
+**Cota diária no Google Cloud (só contra abuso da chave, dobrada em 04/12):** busca 300, fotos 60, detalhes 60,
+proximidade 30, autocompletar 300, mapa estático 322. Um dia movimentado pode gastar mais; o mês fecha no grátis.
+Risco residual: alguém usando a chave do site direto (restrita aos nossos domínios) gasta sem passar pelo teto;
+a cota diária limita esse estrago. Fechamento total: chamadas ao Google pelo servidor, com a chave fora do site.
 
 ## Problemas comuns
 
