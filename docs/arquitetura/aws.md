@@ -11,12 +11,12 @@ Postgres (RDS, login IAM) e fotos no S3, e sai pra internet (IA, Google, push, C
 Egress-only Internet Gateway, que é grátis. Sem NAT.
 
 ```
-              CloudFront  (dhobhlttkxyfi.cloudfront.net)
-   /           /gw/*  e  /api/*                 /ai/*        /m/*
-   S3 site     Lambda API (VPC, pilha dupla)    Lambda IA    S3 mídia
-                 ├─ RDS Postgres (IPv4, login IAM)
-                 ├─ S3 mídia, DynamoDB (endpoints de gateway)
-                 └─ IPv6 → EIGW → Gemini, Google, push, ViaCEP, SSM (endpoint dual-stack)
+                    CloudFront  (dhobhlttkxyfi.cloudfront.net)
+   /  (app)        /gw/{extract,ask,pick,summary,health}     /gw/*  e  /api/*             /m/*
+   S3 site         Lambda IA (fora da VPC)                   Lambda API (VPC, dual-stack)  S3 mídia
+                     ├─ Gemini / Groq / OpenRouter             ├─ RDS Postgres (login IAM)
+                     └─ Invoke ─► API (aiContext) ───────────► ├─ S3 mídia, DynamoDB (gateway)
+                                                               └─ IPv6 → EIGW → Google, push, CEP, SSM
    EventBridge Scheduler ─(5 min, "tick")─► Lambda API   (prazos de votação, limpeza do Google)
 ```
 
@@ -29,6 +29,7 @@ Egress-only Internet Gateway, que é grátis. Sem NAT.
 | Tradução de SQL | `sqlpg.mjs` | `?`→`$n`, `INSERT OR IGNORE/REPLACE`→`ON CONFLICT`, `pragma_table_info`→`information_schema`, tipos, `GROUP_CONCAT`, `LIKE`→`ILIKE`, aliases camelCase, `ADD COLUMN IF NOT EXISTS` |
 | Fotos | `blob.mjs` | disco no PC; S3 (`data/<caminho>`) com cache em `/tmp` na AWS |
 | Entrada | `lambda-api/index.mjs` | partida a frio: estado e chaves do SSM → `/tmp/data`; sobe o `server.mjs` em 127.0.0.1 e repassa cada evento da Function URL |
+| IA separada | `ai.mjs` + `lambda-ai/index.mjs` | rotas de IA numa Lambda própria fora da VPC: 20 s de espera do provedor não ocupam vaga da API. Exemplos e textos do banco vêm por Invoke (`aiContext`) |
 | Trabalho pós-resposta | `pending.mjs` | push e nota de foto: o handler espera a fila (até 8 s) antes de congelar |
 | Migração concorrente | `pg_advisory_lock` | Lambdas que sobem juntas não rodam as migrações ao mesmo tempo |
 

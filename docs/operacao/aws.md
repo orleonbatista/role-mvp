@@ -25,7 +25,9 @@ EOF
 
 ## Backend (Lambda da API)
 
-URL do app: `https://dhobhlttkxyfi.cloudfront.net/gw` (em [`config/llm.json`](../../config/llm.json)). O CI monta
+App: `https://dhobhlttkxyfi.cloudfront.net/` (publicado pelo job `aws` do [`pages.yml`](../../.github/workflows/pages.yml)
+a cada push na `main`; usa a API na mesma origem, `/gw`). O GitHub Pages continua no ar apontando pro mesmo
+backend ([`config/llm.json`](../../config/llm.json)). O CI monta
 o pacote (`apps/api`: `npm ci && node build.mjs` → `dist/lambda-api`) antes do terraform.
 
 Ações por Invoke (só com IAM; a Function URL não as aceita):
@@ -45,6 +47,13 @@ valores efêmeros e avisa no log.
 pré-assinado → `import` → objeto apagado. Resultado: 34 tabelas, 100% das linhas, 5 fotos.
 
 **Recriar do zero:** `apply` → `migrate` → (opcional) `import` → conferir `GET /gw/health` e `/gw/api/health`.
+
+### Concorrência
+
+Cota de execuções simultâneas da conta: 10 (pedido de aumento para 1000 aberto em 04/12, Service Quotas).
+Quando subir, reservar por função em `test.tfvars`: `api_reserved_concurrency` e `ai_reserved_concurrency`
+(a AWS exige 100 livres na conta, por isso não dá com 10). O freio zera a concorrência; um `apply` durante o
+freio devolve os valores reservados.
 
 ## Segredos
 
@@ -79,4 +88,7 @@ invocar `role-freio` com `{"action":"off"}`. Plano Free: a conta fecha quando os
 | `password authentication failed for user "role_app"` | `migrate` ainda não rodou | invocar `{"action":"migrate"}` |
 | `column ... already exists` na partida | duas Lambdas migrando juntas (antes da trava) | já resolvido: `pg_advisory_lock` + `ADD COLUMN IF NOT EXISTS` |
 | App ainda fala com o PC | endereço em cache no aparelho (até 6 h) ou `start-role.ps1` republicou o túnel no `config/llm.json` | desligar a tarefa `role-gateway` no PC |
+| App no CloudFront: `/gw/api/*` 403 `{"error":"origin"}` | Lambda quente desde antes de `site_origin` existir no SSM | reciclar: qualquer `UpdateFunctionConfiguration` (ex.: mudar a descrição) na API e na IA |
+| App no CloudFront: "Não achei lugares", login Google some | chave do Places e cliente OAuth liberados só pro `github.io` | Google Cloud: incluir `https://dhobhlttkxyfi.cloudfront.net/*` nos referenciadores da chave e a origem nas origens JS do cliente OAuth |
+| IA cai com `gemini 503 high demand` | pico no Gemini e sem provedor reserva | pôr chave do Groq/OpenRouter em `/role/test/secrets/` |
 | `api.github.com/.../actions` 403 daqui | proxy do ambiente do Claude bloqueia a API de Actions | usar `dispatches` e check-runs |
