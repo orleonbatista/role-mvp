@@ -16,7 +16,7 @@ import * as remote from './remote'
 import { track } from '../lib/track'
 import { moderationRules } from './llmPrompt'
 import { adoptSnaps, rememberPlace, snapsFor } from './gplaces'
-import { centerOf, discoverForRequest, discoverForTaste, limits } from '../lib/gdiscover'
+import { centerOf, discoverForRequest, discoverForTaste, geocodeWhere, limits } from '../lib/gdiscover'
 import { snapOf } from '../lib/places'
 import { curationState } from '../lib/curation'
 
@@ -60,7 +60,11 @@ async function resolveWhere(c: Criteria) {
   if (!q) return
   const key = q.toLowerCase()
   if (!whereCache.has(key)) {
-    const g = await Promise.race([remote.geoSearch(`${q} São Paulo`).catch(() => null), delay(4500).then(() => null)])
+    // Google primeiro (acerta estação/metrô); sem Google ou sem resultado, OpenStreetMap pelo servidor
+    const g = await Promise.race([
+      geocodeWhere(q).then((x) => x ?? remote.geoSearch(`${q} São Paulo`)).catch(() => null),
+      delay(6000).then(() => null),
+    ])
     const kind = /^esta[cç][aã]o\b/i.test(q) ? 'Estação ' : /^metr[oô]\b/i.test(q) ? 'Metrô ' : ''
     whereCache.set(key, g ? { name: kind && !g.name.toLowerCase().startsWith(kind.trim().toLowerCase()) ? kind + g.name : g.name, at: [g.lat, g.lng] } : null)
   }

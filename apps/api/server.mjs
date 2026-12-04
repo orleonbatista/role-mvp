@@ -152,7 +152,7 @@ const server = http.createServer(async (req, res) => {
       const q = String(new URL(req.url, 'http://x').searchParams.get('q') ?? '').trim().slice(0, 80)
       if (q.length < 3) return send(res, 400, { error: 'q' }, origin)
       try { const g = await geoSearch(q); return g ? send(res, 200, g, origin) : send(res, 404, { error: 'not_found' }, origin) }
-      catch (e) { console.warn('geo search:', e.message); return send(res, 502, { error: 'geo' }, origin) }
+      catch (e) { console.warn('geo search:', e.message); return send(res, 404, { error: 'geo' }, origin) } // 502 viraria a página de manutenção do CloudFront
     }
     if (req.method === 'GET' && path === '/api/geo/rev') {
       const u = new URL(req.url, 'http://x').searchParams

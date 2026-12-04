@@ -231,3 +231,22 @@ export function centerOf(me?: { home?: Home; hood?: string } | null) {
   const h = me?.hood ? hoodCoord(me.hood) : undefined
   return h ? { lat: h[0], lng: h[1] } : undefined
 }
+
+/** referência do pedido ("estação São Miguel Paulista") → coordenada pelo Google (Text Search com só nome e local:
+ *  faixa Pro, a mesma da busca básica; entra no teto mensal). Mais certeiro que o OpenStreetMap pra estação/metrô. */
+export async function geocodeWhere(q: string): Promise<{ name: string; lat: number; lng: number } | null> {
+  if (!KEY || googleDown()) return null
+  try {
+    if (!(await reserve('text_pro'))) return null
+    track('google_call', { sku: 'text_pro', why: 'where' })
+    const r = await fetch('https://places.googleapis.com/v1/places:searchText', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': KEY, 'X-Goog-FieldMask': 'places.displayName,places.location' },
+      body: JSON.stringify({ textQuery: q, languageCode: 'pt-BR', regionCode: 'BR', pageSize: 1, locationBias: { circle: { center: { latitude: -23.55, longitude: -46.63 }, radius: 50000 } } }),
+      signal: AbortSignal.timeout(5000),
+    })
+    if (!r.ok) return null
+    const g = ((await r.json()) as { places?: { displayName?: { text: string }; location?: { latitude: number; longitude: number } }[] }).places?.[0]
+    return g?.location ? { name: g.displayName?.text ?? q, lat: g.location.latitude, lng: g.location.longitude } : null
+  } catch { return null }
+}
