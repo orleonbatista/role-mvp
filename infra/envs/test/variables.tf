@@ -10,7 +10,7 @@ variable "env" {
 
 variable "region" {
   type    = string
-  default = "sa-east-1"
+  default = "us-east-2" # SCP da organização libera só us-east-2
 }
 
 variable "vpc_cidr" {

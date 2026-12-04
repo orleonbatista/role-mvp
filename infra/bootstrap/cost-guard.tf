@@ -15,14 +15,14 @@ resource "aws_sns_topic" "freio" {
 }
 
 resource "aws_sns_topic_subscription" "alerts_email" {
-  for_each  = toset(var.alert_emails)
+  for_each  = toset(local.emails)
   topic_arn = aws_sns_topic.alerts.arn
   protocol  = "email"
   endpoint  = each.value
 }
 
 resource "aws_sns_topic_subscription" "freio_email" {
-  for_each  = toset(var.alert_emails)
+  for_each  = toset(local.emails)
   topic_arn = aws_sns_topic.freio.arn
   protocol  = "email"
   endpoint  = each.value
@@ -239,19 +239,21 @@ resource "aws_ce_anomaly_subscription" "immediate" {
 # ---------------------------------------------------------------- 3. fatura estimada (us-east-1)
 # Pré-requisito manual: Billing > Preferências > "Receber alertas de faturamento".
 resource "aws_sns_topic" "billing_use1" {
+  count    = var.enable_billing_alarm ? 1 : 0
   provider = aws.use1
   name     = "${var.project}-fatura"
 }
 
 resource "aws_sns_topic_subscription" "billing_email" {
   provider  = aws.use1
-  for_each  = toset(var.alert_emails)
-  topic_arn = aws_sns_topic.billing_use1.arn
+  for_each  = var.enable_billing_alarm ? toset(local.emails) : toset([])
+  topic_arn = aws_sns_topic.billing_use1[0].arn
   protocol  = "email"
   endpoint  = each.value
 }
 
 resource "aws_cloudwatch_metric_alarm" "estimated_charges" {
+  count               = var.enable_billing_alarm ? 1 : 0
   provider            = aws.use1
   alarm_name          = "${var.project}-fatura-estimada"
   alarm_description   = "Fatura estimada do mês acima de US$ ${var.estimated_charges_alarm_usd}"
@@ -264,7 +266,7 @@ resource "aws_cloudwatch_metric_alarm" "estimated_charges" {
   threshold           = var.estimated_charges_alarm_usd
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "notBreaching"
-  alarm_actions       = [aws_sns_topic.billing_use1.arn]
+  alarm_actions       = [aws_sns_topic.billing_use1[0].arn]
 }
 
 # ---------------------------------------------------------------- 4. freio

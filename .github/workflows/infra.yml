@@ -1,0 +1,74 @@
+# Infra AWS (Terraform) via OIDC, sem chave guardada.
+# Disparo: repository_dispatch tipo "infra" com client_payload:
+#   { "stack": "bootstrap|test", "action": "plan|apply|destroy|output|secrets", "ref": "main", "extra": "-var x=y" }
+# PR que mexe em infra/ roda plan dos dois stacks.
+# O log de cada execução vai pra s3://role-tfstate-<conta>/ci/ (lido pelo AWS MCP).
+name: infra
+
+on:
+  repository_dispatch:
+    types: [infra]
+  pull_request:
+    paths: ['infra/**', '.github/workflows/infra.yml']
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: infra-${{ github.event.client_payload.stack || 'pr' }}
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-east-2
+  STATE_BUCKET: role-tfstate-160767497099
+  ROLE_ARN: arn:aws:iam::160767497099:role/role-deploy
+  TF_IN_AUTOMATION: '1'
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: ${{ github.event_name == 'pull_request' && fromJSON('["bootstrap","test"]') || fromJSON(format('["{0}"]', github.event.client_payload.stack || 'test')) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.client_payload.ref || github.ref }}
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.11.4
+          terraform_wrapper: false
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.ROLE_ARN }}
+          role-session-name: gh-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: terraform
+        env:
+          STACK: ${{ matrix.stack }}
+          ACTION: ${{ github.event_name == 'pull_request' && 'plan' || github.event.client_payload.action || 'plan' }}
+          EXTRA: ${{ github.event.client_payload.extra || '' }}
+          SECRET_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          SECRET_GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          SECRET_OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          SECRET_GOOGLE_PLACES_API_KEY: ${{ secrets.GOOGLE_PLACES_API_KEY }}
+          SECRET_GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
+          SECRET_GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
+        run: bash infra/scripts/ci.sh 2>&1 | tee /tmp/ci.log
+
+      - name: log para o S3
+        if: always()
+        env:
+          STACK: ${{ matrix.stack }}
+          ACTION: ${{ github.event_name == 'pull_request' && 'plan' || github.event.client_payload.action || 'plan' }}
+        run: |
+          [ -f /tmp/ci.log ] || echo "sem log (falhou antes do terraform)" > /tmp/ci.log
+          echo "status=${{ job.status }} run=${{ github.run_id }}" >> /tmp/ci.log
+          aws s3 cp /tmp/ci.log "s3://$STATE_BUCKET/ci/$STACK-$ACTION-${{ github.run_id }}.log" --only-show-errors
+          aws s3 cp /tmp/ci.log "s3://$STATE_BUCKET/ci/latest-$STACK.log" --only-show-errors

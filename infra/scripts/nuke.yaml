@@ -1,7 +1,7 @@
 # aws-nuke (ekristen/aws-nuke v3). Preencha o ID da conta de TESTE antes de rodar.
 # O próprio aws-nuke exige um alias de conta e se recusa a rodar em contas na blocklist.
 regions:
-  - sa-east-1
+  - us-east-2
   - us-east-1
   - global
 

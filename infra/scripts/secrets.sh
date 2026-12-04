@@ -7,7 +7,7 @@ set -euo pipefail
 
 PROJECT="${PROJECT:-role}"
 ENV="${ENV_NAME:-test}"
-REGION="${AWS_REGION:-sa-east-1}"
+REGION="${AWS_REGION:-us-east-2}"
 BASE="/${PROJECT}/${ENV}/secrets"
 
 KEYS=(

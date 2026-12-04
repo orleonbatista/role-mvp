@@ -1,6 +1,6 @@
 # rolê · infra AWS (Terraform)
 
-Infra do zero para o teste com 10 usuários, em `sa-east-1`, dentro do free tier, pronta para destroy/apply e com caminho para 100 mil usuários por chaves. Design: [System Design v2](https://claude.ai/artifact/HenSkwPvQa6Lj7KCPWw573).
+Infra do zero para o teste com 10 usuários, em `us-east-2` (a SCP da organização libera só Ohio), dentro do free tier, pronta para destroy/apply e com caminho para 100 mil usuários por chaves. Design: [System Design v2](https://claude.ai/artifact/HenSkwPvQa6Lj7KCPWw573).
 
 ## O que sobe
 
@@ -24,7 +24,14 @@ A regra que dispensa o NAT: dentro da VPC só a API, falando com RDS, DynamoDB e
 3. **Uso em minutos**: Lambda > 25 mil invocações/dia por função, logs > 130 MB/dia, DynamoDB > 70% da capacidade, DLQ, RDS (CPU, disco, crédito de CPU); fatura estimada > US$ 1 (us-east-1).
 4. **Freio**: um dia de limite de Lambda em 1 hora, ou orçamento a 100%, zera a concorrência das Lambdas com `kill=true` (CloudFront mostra a página de manutenção) e aplica Deny no papel de deploy. `make freio-off` religa.
 
-## Passo a passo
+## Como roda (controle pelo chat)
+
+- **Pré-requisitos criados pelo AWS MCP** (fora do Terraform e adotados pelo bootstrap via `import`): bucket `role-tfstate-160767497099`, provedor OIDC do GitHub, papel `role-deploy`, parâmetro `/role/bootstrap/alert_emails`.
+- **Pipeline** `.github/workflows/infra.yml`: `repository_dispatch` tipo `infra` com `{stack, action, ref, extra}`; PR em `infra/` roda plan dos dois stacks. Sem aprovação manual.
+- **Log** de cada execução em `s3://role-tfstate-160767497099/ci/` (`latest-<stack>.log`).
+- **Chaves**: cadastrar nos secrets do repositório (`GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `GOOGLE_PLACES_API_KEY`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`) e disparar `action=secrets`: o job grava no Parameter Store sem imprimir.
+
+## Passo a passo manual (alternativa local)
 
 ### 1. Você (uma vez, fora do Terraform)
 1. Criar a conta AWS nova escolhendo o **plano Free** (conta de teste descartável; a AWS não cobra e fecha a conta em 6 meses ou quando acabar o crédito).
@@ -60,7 +67,7 @@ make web              # publica o front
 ```bash
 make down             # sem snapshot
 make down KEEP=1      # snapshot final do RDS; mostra o comando de volta
-make up RESTORE=role-test-final-AAAAMMDD-HHMM
+make up RESTORE=role-test-final-AAAAMMDD-HHMM   # no pipeline: extra="-var restore_snapshot_id=..."
 make nuke             # fim do teste: apaga tudo na conta (aws-nuke; preencha scripts/nuke.yaml)
 ```
 

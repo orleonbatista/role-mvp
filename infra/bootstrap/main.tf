@@ -12,6 +12,12 @@ terraform {
     aws     = { source = "hashicorp/aws", version = "~> 6.0" }
     archive = { source = "hashicorp/archive", version = "~> 2.7" }
   }
+  # bucket e região entram no init (-backend-config); o bucket foi criado fora, pelo AWS MCP, e é importado abaixo
+  backend "s3" {
+    key          = "bootstrap/terraform.tfstate"
+    encrypt      = true
+    use_lockfile = true
+  }
 }
 
 provider "aws" {
@@ -28,9 +34,19 @@ provider "aws" {
 
 data "aws_caller_identity" "me" {}
 
+data "aws_ssm_parameter" "alert_emails" {
+  name = "/${var.project}/bootstrap/alert_emails" # fora do repositório; criado pelo AWS MCP
+}
+
 locals {
-  tags = { project = var.project, managed_by = "terraform", stack = "bootstrap" }
-  acct = data.aws_caller_identity.me.account_id
+  tags   = { project = var.project, managed_by = "terraform", stack = "bootstrap" }
+  acct   = data.aws_caller_identity.me.account_id
+  emails = length(var.alert_emails) > 0 ? var.alert_emails : split(",", nonsensitive(data.aws_ssm_parameter.alert_emails.value))
+  # GitHub emite sub legado ou imutável (repos criados após 15/07/2026 levam os IDs numéricos)
+  github_subs = var.github_repo == "" ? [] : [
+    "repo:${var.github_repo}:*",
+    "repo:${split("/", var.github_repo)[0]}@${var.github_owner_id}/${split("/", var.github_repo)[1]}@${var.github_repo_id}:*",
+  ]
 }
 
 # ---------------------------------------------------------------- estado
@@ -115,7 +131,7 @@ data "aws_iam_policy_document" "deploy_trust" {
     condition {
       test     = "StringLike"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_repo}:*"]
+      values   = local.github_subs
     }
   }
 }
@@ -133,4 +149,34 @@ resource "aws_iam_role_policy_attachment" "deploy_admin" {
   count      = var.github_repo == "" ? 0 : 1
   role       = aws_iam_role.deploy[0].name
   policy_arn = "arn:aws:iam::aws:policy/AdministratorAccess"
+}
+
+# ---------------------------------------------------------------- adoção do que o AWS MCP criou
+import {
+  to = aws_s3_bucket.state
+  id = "${var.project}-tfstate-160767497099"
+}
+import {
+  to = aws_s3_bucket_versioning.state
+  id = "${var.project}-tfstate-160767497099"
+}
+import {
+  to = aws_s3_bucket_server_side_encryption_configuration.state
+  id = "${var.project}-tfstate-160767497099"
+}
+import {
+  to = aws_s3_bucket_public_access_block.state
+  id = "${var.project}-tfstate-160767497099"
+}
+import {
+  to = aws_iam_openid_connect_provider.github[0]
+  id = "arn:aws:iam::160767497099:oidc-provider/token.actions.githubusercontent.com"
+}
+import {
+  to = aws_iam_role.deploy[0]
+  id = "${var.project}-deploy"
+}
+import {
+  to = aws_iam_role_policy_attachment.deploy_admin[0]
+  id = "${var.project}-deploy/arn:aws:iam::aws:policy/AdministratorAccess"
 }

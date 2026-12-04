@@ -1,6 +1,6 @@
 # Fase: teste com 10 usuários. Tudo que cobra está desligado.
 # Pra escala, ver a tabela "Caminho pra 100 mil" no README.
-region              = "sa-east-1"
+region              = "us-east-2"
 enable_nat          = false
 enable_flow_logs    = false
 rds_multi_az        = false

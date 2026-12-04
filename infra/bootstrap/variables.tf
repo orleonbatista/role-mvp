@@ -5,12 +5,29 @@ variable "project" {
 
 variable "region" {
   type    = string
-  default = "sa-east-1"
+  default = "us-east-2" # SCP da organização libera só us-east-2
 }
 
 variable "alert_emails" {
-  description = "E-mails que recebem os alertas (cada um confirma a inscrição pelo link que chega)"
+  description = "E-mails dos alertas. Vazio = lê /<project>/bootstrap/alert_emails no SSM (separados por vírgula)"
   type        = list(string)
+  default     = []
+}
+
+variable "github_owner_id" {
+  type    = string
+  default = "47452617"
+}
+
+variable "github_repo_id" {
+  type    = string
+  default = "1461479883"
+}
+
+variable "enable_billing_alarm" {
+  description = "Alarme EstimatedCharges em us-east-1. Desligado: a SCP da organização bloqueia SNS/CloudWatch em us-east-1"
+  type        = bool
+  default     = false
 }
 
 variable "github_repo" {
@@ -22,7 +39,7 @@ variable "github_repo" {
 variable "monthly_budget_usd" {
   description = "Orçamento mensal da conta (consumo real, sem descontar crédito). 100% aciona o freio"
   type        = number
-  default     = 30
+  default     = 15 # plano Free: a conta fecha quando os US$ 100 de crédito acabam
 }
 
 variable "service_budgets_usd" {

@@ -5,7 +5,7 @@
 SHELL       := /bin/bash
 ENV_DIR     := envs/test
 TF          := terraform
-REGION      ?= sa-east-1
+REGION      ?= us-east-2
 TFVARS      := -var-file=test.tfvars
 STATE_BUCKET = $(shell cd bootstrap && $(TF) output -raw state_bucket 2>/dev/null)
 STAMP       := $(shell date +%Y%m%d-%H%M)
