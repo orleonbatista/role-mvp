@@ -73,7 +73,7 @@ module "api" {
   source           = "../../modules/api"
   project          = var.project
   env              = var.env
-  source_dir       = "${local.lambda_src}/lambda-api"
+  source_dir       = "${local.lambda_src}/dist/lambda-api" # npm run build:lambda (o CI faz antes do terraform)
   subnet_ids       = module.network.app_subnet_ids
   sg_id            = module.network.api_sg_id
   db_endpoint      = module.data.db_endpoint

@@ -44,3 +44,21 @@ output "function_name" { value = aws_lambda_function.this.function_name }
 output "function_arn" { value = aws_lambda_function.this.arn }
 output "url_domain" { value = replace(replace(aws_lambda_function_url.this.function_url, "https://", ""), "/", "") }
 output "log_group" { value = aws_cloudwatch_log_group.this.name }
+
+variable "ipv6" {
+  description = "Lambda com IPv6 (precisa das sub-redes em pilha dupla)"
+  type        = bool
+  default     = true
+}
+variable "db_master_user" {
+  type    = string
+  default = "role_admin"
+}
+variable "allowed_origins" {
+  type    = string
+  default = "https://orleonbatista.github.io,http://localhost:5173,http://localhost:4173"
+}
+variable "tick_enabled" {
+  type    = bool
+  default = true
+}
