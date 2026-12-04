@@ -12,6 +12,9 @@ export function openDb(dataDir) {
     const { DatabaseSync } = process.getBuiltinModule('node:sqlite')
     return new DatabaseSync(join(dataDir, 'role.db'))
   }
+  // várias Lambdas podem subir juntas e rodar as migrações do api.mjs ao mesmo tempo: trava de sessão até
+  // releaseMigrationLock() (a conexão cair também solta)
+  callSync('get', ['SELECT pg_advisory_lock(7262001)', []])
   const norm = (args) => args.map((a) => (typeof a === 'bigint' ? Number(a) : a === undefined ? null : a))
   return {
     kind: 'pg',
@@ -30,4 +33,8 @@ export function openDb(dataDir) {
     },
     close() {},
   }
+}
+
+export function releaseMigrationLock() {
+  if (dbKind === 'pg') callSync('get', ['SELECT pg_advisory_unlock(7262001)', []])
 }

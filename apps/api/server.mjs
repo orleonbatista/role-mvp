@@ -411,6 +411,7 @@ const server = http.createServer(async (req, res) => {
 // termos do Google: só o place_id pode ficar guardado. Nome/bairro de lugares do Google que entraram em pedidos
 // (opções da votação) saem depois de 30 dias, a não ser que a comunidade tenha confirmado o lugar (catálogo).
 // Na Lambda não há processo vivo: as rotinas rodam pela ação "tick" (agendada no EventBridge).
+if (!process.env.AWS_LAMBDA_FUNCTION_NAME) (await import('./db.mjs')).releaseMigrationLock()
 export function tick() { purgeGoogleSnaps(); checkDeadlines() }
 const onLambda = Boolean(process.env.AWS_LAMBDA_FUNCTION_NAME)
 if (!onLambda) {

@@ -51,6 +51,7 @@ async function bootstrap() {
   callSync('get', ['SELECT 1 AS ok', []])
   try {
     const srv = await import('../server.mjs')
+    ;(await import('../db.mjs')).releaseMigrationLock()
     await srv.listening
     return srv
   } catch (e) {

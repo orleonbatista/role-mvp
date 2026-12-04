@@ -42,6 +42,7 @@ export function toPg(sql) {
   if (/\b(CREATE TABLE|ALTER TABLE)\b/i.test(s)) {
     s = s.replace(/\bINTEGER\b/g, 'BIGINT').replace(/\bREAL\b/g, 'DOUBLE PRECISION')
   }
+  s = s.replace(/\bADD COLUMN (?!IF NOT EXISTS)/gi, 'ADD COLUMN IF NOT EXISTS ') // migração idempotente
   s = s.replace(/GROUP_CONCAT\(([^()]+)\)/gi, "string_agg($1, ',')")
   s = s.replace(/\b(AS) ([a-z]+[A-Z]\w*)/g, '$1 "$2"')
   s = s.replace(/\bLIKE\b/g, 'ILIKE')
