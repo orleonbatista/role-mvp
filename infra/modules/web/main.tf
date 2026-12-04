@@ -70,7 +70,8 @@ resource "aws_s3_object" "index" {
   content_type  = "text/html; charset=utf-8"
   cache_control = "no-cache"
   content       = "<!doctype html><meta charset=utf-8><title>rolê</title><p>Infra no ar. Rode <code>make web</code> para publicar o app.</p>"
-  lifecycle { ignore_changes = [content, etag] }
+  # o deploy do app (pages.yml) sobrescreve este objeto: o Terraform só cria, nunca volta o placeholder
+  lifecycle { ignore_changes = all }
 }
 
 resource "aws_cloudfront_origin_access_control" "s3" {
