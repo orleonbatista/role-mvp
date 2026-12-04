@@ -3,8 +3,9 @@ import { FIELDS, fromSnap, toPlace } from './places'
 import { hoodCoord, knownHoodNear } from './hours'
 import { registerPlace } from '../data/seeds/places'
 import { track } from './track'
+import { reserve } from './gbudget'
 
-/* Descoberta só pelo Google (Text Search, campos Pro: 5.000 grátis/mês; cota diária no Google Cloud).
+/* Descoberta só pelo Google (Text Search, campos Pro: 5.000 grátis/mês; teto mensal no servidor, gbudget.ts).
    Só entram lugares em funcionamento (businessStatus OPERATIONAL). Nada é salvo: os resultados ficam em memória
    enquanto o app está aberto (camada BASE, "sem curadoria"); o que a comunidade confirma vira curado e aí sim é
    guardado — só o place_id + o que a pessoa confirmou. */
@@ -44,6 +45,7 @@ export async function discover(query: string, center: { lat: number; lng: number
     if (used() >= DEVICE_DAILY) return []
     done.set(ck, (async () => {
       try {
+        if (!(await reserve('text_pro'))) { done.delete(ck); return [] }
         spend()
         track('google_call', { sku: 'text_pro' })
         const r = await fetch('https://places.googleapis.com/v1/places:searchText', {
@@ -135,7 +137,7 @@ export async function discoverOSM(center: { lat: number; lng: number }, radius =
 /* ---------- pedido: busca rica (1 chamada) com confirmação ao vivo ----------
    Text Search com nota, horário e atributos (área externa, cerveja, grupo, música): faixa Enterprise + Atmosphere
    (1.000 grátis/mês) — uma chamada por pedido traz até 20 lugares já com o que precisa ser confirmado. */
-const RICH = [FIELDS, 'places.rating', 'places.userRatingCount', 'places.regularOpeningHours', 'places.outdoorSeating', 'places.servesBeer',
+const RICH = [FIELDS, 'places.priceRange', 'places.rating', 'places.userRatingCount', 'places.regularOpeningHours', 'places.outdoorSeating', 'places.servesBeer',
   'places.goodForGroups', 'places.liveMusic', 'places.servesCocktails'].join(',')
 const RICH_DAILY = 20
 const richKey = () => `role.grich.${new Date().toLocaleDateString('sv-SE')}`
@@ -186,6 +188,7 @@ export async function discoverForRequest(c: Criteria, home?: Home, text = '') {
   }
   done.set(ck, (async () => {
     try {
+      if (!(await reserve('text_ent_atm'))) { done.delete(ck); return [] }
       try { localStorage.setItem(richKey(), String(richUsed() + 1)) } catch { /* */ }
       track('google_call', { sku: 'text_ent_atm' })
       const dLa = radiusKm / 111, dLo = radiusKm / 102

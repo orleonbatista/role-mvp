@@ -10,7 +10,9 @@ import { join } from 'node:path'
 const OLLAMA = process.env.OLLAMA_URL ?? 'http://127.0.0.1:11434'
 
 const CATALOG = {
-  gemini: { name: 'Gemini', base: 'https://generativelanguage.googleapis.com/v1beta/openai', model: process.env.GEMINI_MODEL ?? 'gemini-3.5-flash-lite', env: 'GEMINI_API_KEY', extra: {} },
+  gemini: { name: 'Gemini', base: 'https://generativelanguage.googleapis.com/v1beta/openai', model: process.env.GEMINI_MODEL ?? 'gemini-3.5-flash-lite', env: 'GEMINI_API_KEY', extra: {},
+    // pico de demanda (503) costuma ser por modelo: tenta os irmãos antes de desistir do Gemini
+    fallbacks: (process.env.GEMINI_FALLBACKS ?? 'gemini-2.5-flash-lite,gemini-2.5-flash').split(',').filter(Boolean) },
   groq: { name: 'Groq', base: 'https://api.groq.com/openai/v1', model: process.env.GROQ_MODEL ?? 'openai/gpt-oss-20b', env: 'GROQ_API_KEY', extra: { reasoning_effort: 'low' } },
   openrouter: { name: 'OpenRouter', base: 'https://openrouter.ai/api/v1', model: process.env.OPENROUTER_MODEL ?? 'openai/gpt-oss-20b:free', env: 'OPENROUTER_API_KEY', extra: {} },
 }
@@ -33,7 +35,25 @@ export function createLLM({ dataDir, ollamaModel }) {
   const bump = (p, k) => { (stats[p] ??= { ok: 0, fail: 0 })[k]++ }
 
   async function cloud(p, body, timeout) {
-    const c = { ...CATALOG[p], model: load().models?.[p] ?? CATALOG[p].model }
+    const primary = load().models?.[p] ?? CATALOG[p].model
+    const models = [primary, ...(CATALOG[p].fallbacks ?? []).filter((m) => m !== primary)]
+    const t0 = Date.now()
+    let last
+    for (const model of models) {
+      const left = timeout - (Date.now() - t0)
+      if (left < 2500) break
+      try { return await cloudOnce(p, model, body, left) } catch (e) {
+        last = e
+        // só sobrecarga troca de modelo (e modelo reserva que não existe mais é pulado); 429/401 valem pro provedor todo
+        if (e.status !== 503 && e.status !== 500 && !(model !== primary && e.status === 404)) throw e
+        console.warn(`llm ${p}/${model}: ${e.status}, tentando o próximo modelo`)
+      }
+    }
+    throw last ?? new Error(`${p} sem tempo`)
+  }
+
+  async function cloudOnce(p, model, body, timeout) {
+    const c = { ...CATALOG[p], model }
     const json = !!body.format
     const messages = json
       ? [{ ...body.messages[0], content: `${body.messages[0].content}\n\nResponda SOMENTE com um JSON válido neste schema: ${JSON.stringify(body.format)}` }, ...body.messages.slice(1)]
@@ -76,6 +96,8 @@ export function createLLM({ dataDir, ollamaModel }) {
     let last
     for (const p of order) {
       if (p !== 'ollama' && (!CATALOG[p] || !keyOf(p))) continue
+      // na AWS não há GPU local: Ollama só se alguém apontar OLLAMA_URL pra um servidor
+      if (p === 'ollama' && process.env.AWS_LAMBDA_FUNCTION_NAME && !process.env.OLLAMA_URL) continue
       if ((cooldown.get(p) ?? 0) > Date.now()) continue
       try {
         const out = p === 'ollama' ? await local(body, timeout) : await cloud(p, body, Math.min(timeout, 15_000))
@@ -85,7 +107,8 @@ export function createLLM({ dataDir, ollamaModel }) {
         bump(p, 'fail')
         last = e
         console.warn(`llm ${p}: ${e.message}`)
-        if (p !== 'ollama') cooldown.set(p, Date.now() + (e.status === 429 ? 120_000 : 60_000))
+        // sobrecarga (503) passa rápido; cota (429) e erro de chave demoram mais
+        if (p !== 'ollama') cooldown.set(p, Date.now() + (e.status === 429 ? 120_000 : e.status === 503 ? 15_000 : 60_000))
       }
     }
     throw last ?? new Error('nenhum provedor de LLM disponível')

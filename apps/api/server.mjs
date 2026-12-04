@@ -6,7 +6,7 @@ import { createReadStream } from 'node:fs'
 import http from 'node:http'
 import { moderationRules } from '../../packages/shared/src/llmPrompt.ts'
 import { deviceForLogin, isAdminReq, resolveSession, checkDeadlines, ogPage, photoFile, placePhotoFile, avatarFile, dropPushSub, hooks, pushSubsOf, adminKeyFile, similarExamples, googleLogin, insertReview, placeTexts, dataDir, handleApi, insertPlace, placeForModeration, purgeGoogleSnaps, validLatLng } from './api.mjs'
-import { geoFromCep, geoReverse } from './geo.mjs'
+import { geoFromCep, geoReverse, geoSearch } from './geo.mjs'
 import { createAi } from './ai.mjs'
 import { DEFAULT_ORIGINS, makeAllowedOrigin, sameOrigin, send, who } from './http-util.mjs'
 import { createPush } from './push.mjs'
@@ -146,6 +146,13 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && (gm = path.match(/^\/api\/geo\/cep\/(\d{8})$/))) {
       try { const g = await geoFromCep(gm[1]); return g ? send(res, 200, g, origin) : send(res, 404, { error: 'cep' }, origin) }
       catch (e) { console.warn('cep:', e.message); return send(res, 502, { error: 'geo' }, origin) }
+    }
+    // lugar de referência do pedido ("perto da estação Brás") → coordenada
+    if (req.method === 'GET' && path === '/api/geo/search') {
+      const q = String(new URL(req.url, 'http://x').searchParams.get('q') ?? '').trim().slice(0, 80)
+      if (q.length < 3) return send(res, 400, { error: 'q' }, origin)
+      try { const g = await geoSearch(q); return g ? send(res, 200, g, origin) : send(res, 404, { error: 'not_found' }, origin) }
+      catch (e) { console.warn('geo search:', e.message); return send(res, 502, { error: 'geo' }, origin) }
     }
     if (req.method === 'GET' && path === '/api/geo/rev') {
       const u = new URL(req.url, 'http://x').searchParams

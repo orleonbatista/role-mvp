@@ -1,5 +1,6 @@
 import type { Place } from './types'
 import { track } from './track'
+import { reserve } from './gbudget'
 
 /* Google ao vivo na ficha do lugar (docs/arquitetura/google-places.md).
    Nada do que vem daqui é salvo — fica só em memória enquanto o app está aberto. O único dado guardado é o
@@ -85,8 +86,10 @@ export async function liveInfo(p: Place, opts: { group?: boolean } = {}): Promis
   try {
     const pid = await resolvePlaceId(p)
     if (!pid) return { ok: false, reason: 'nao_achou' }
+    // reviews e "serve cerveja" etc. põem toda ficha na faixa Enterprise + Atmosphere
+    if (!(await reserve('details_ent_atm'))) return { ok: false, reason: 'limite' }
     spend()
-    track('google_call', { sku: opts.group ? 'details_ent_atm' : 'details_ent' })
+    track('google_call', { sku: 'details_ent_atm' })
     const r = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(pid)}?languageCode=pt-BR`, {
       headers: { 'X-Goog-Api-Key': KEY, 'X-Goog-FieldMask': [...BASIC, ...TALK, ...(opts.group ? GROUP : [])].join(',') },
       signal: AbortSignal.timeout(8000),

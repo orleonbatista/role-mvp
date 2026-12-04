@@ -2,6 +2,7 @@ import { track } from './track'
 import type { Niche, Occasion, OpenPeriod, Place, PlaceKind, Vibe } from './types'
 import { HOODS } from './labels'
 import { parseRequest } from '../data/ranker'
+import { reserve } from './gbudget'
 
 /* Google Places API (New) direto do navegador.
    A chave é pública por natureza (vai no bundle) e é protegida por: restrição de site (só o domínio do rolê),
@@ -15,7 +16,9 @@ const ENDPOINT = 'https://places.googleapis.com/v1/places:searchText'
 // guardá-los — quem vê nota e horário abre o Google Maps pelo link.
 export const FIELDS = [
   'places.id', 'places.displayName', 'places.formattedAddress', 'places.shortFormattedAddress', 'places.location',
-  'places.primaryType', 'places.primaryTypeDisplayName', 'places.types', 'places.priceRange',
+  // sem priceRange/rating/horário: esses jogam a busca na faixa Enterprise (1.000 grátis/mês em vez de 5.000).
+  // Preço vem na busca rica do pedido (gdiscover RICH) e na ficha
+  'places.primaryType', 'places.primaryTypeDisplayName', 'places.types',
   'places.googleMapsUri', 'places.addressComponents', 'places.businessStatus', 'places.photos',
 ].join(',')
 const SP = { latitude: -23.5614, longitude: -46.6559 }
@@ -157,6 +160,7 @@ export async function searchGoogle(query: string): Promise<PlacesResult> {
   if (cache.has(ck)) return { ok: true, places: cache.get(ck)! }
   if (searchesLeftToday() <= 0) return { ok: false, reason: 'limite_aparelho' }
   try {
+    if (!(await reserve('text_pro'))) return { ok: false, reason: 'limite_dia' }
     const r = await fetch(ENDPOINT, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': KEY, 'X-Goog-FieldMask': FIELDS },

@@ -555,3 +555,10 @@ export const setVoters = (rid: string, voters: 'link' | 'amigos') => call<{ ok: 
 export const setGroupVisibility = (gid: string, visibility: 'privada' | 'publica') => call('POST', `/api/groups/${gid}/settings`, { visibility }).then(Boolean)
 export const inviteToGroup = (gid: string, pid: string) => call<{ ok: boolean; already?: boolean }>('POST', `/api/groups/${gid}/invite`, { pid }).then(Boolean)
 export const joinGroup = (gid: string) => call('POST', `/api/groups/${gid}/join`, {}).then(Boolean)
+
+/* ---------- teto mensal do Google (o servidor conta por SKU e recusa acima do grátis) ---------- */
+export type GoogleSku = 'text_pro' | 'text_ent_atm' | 'details_ent_atm' | 'photo' | 'static'
+export const reserveGoogle = (sku: GoogleSku, n = 1) => call<{ ok: boolean; used: number; cap: number }>('POST', '/api/google/reserve', { sku, n }, { timeout: 3000 })
+export const googleUsage = () => call<{ month: string; skus: Record<string, { used: number; cap: number; free: number }> }>('GET', '/api/google/usage')
+/** lugar de referência em texto ("estação Brás") → coordenada (Nominatim, Grande SP) */
+export const geoSearch = (q: string) => call<{ name: string; lat: number; lng: number }>('GET', `/api/geo/search?q=${encodeURIComponent(q)}`, undefined, { timeout: 5000 })

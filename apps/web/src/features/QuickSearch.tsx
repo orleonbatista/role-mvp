@@ -10,6 +10,7 @@ import { useProfile } from '../lib/api'
 import { track } from '../lib/track'
 import { GUARD_REPLY, screen } from '../lib/guard'
 import type { Criteria, Ranked } from '../lib/types'
+import { OnlyCuratedChip, useOnlyCurated } from '../ui/OnlyCurated'
 
 /* Busca rápida em conversa: a pessoa descreve, a IA devolve lugares dentro da própria conversa e cada mensagem nova
    refina a anterior ("mais barato", "perto do metrô"). Protegida contra prompt injection por desenho: a IA só
@@ -32,6 +33,7 @@ function describe(c: Criteria, n: number): string {
 
 export function QuickSearch() {
   const [sp] = useSearchParams()
+  const [onlyCurated, setOnlyCurated] = useOnlyCurated()
   const [text, setText] = useState(sp.get('q') ?? '')
   const [msgs, setMsgs] = useState<Msg[]>(() => load<Msg[]>(CONV_KEY, sessionStorage, []))
   const [hist, setHist] = useState<string[]>(() => load<string[]>(HIST_KEY, localStorage, []))
@@ -65,7 +67,7 @@ export function QuickSearch() {
     setBusy(true)
     track('quick_search_sent', { turn: userTurns.length + 1 })
     try {
-      const r = await fetch('/api/quick', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: query }) })
+      const r = await fetch('/api/quick', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: query, onlyCurated }) })
       const d = (await r.json()) as { criteria: Criteria; results: Ranked[] }
       setMsgs((m) => [...m, { id: id + 1, role: 'ai', text: describe(d.criteria, d.results.length), results: d.results.slice(0, 6), query }])
       const h = [g.text, ...hist.filter((x) => x !== g.text)].slice(0, 12)
@@ -77,6 +79,11 @@ export function QuickSearch() {
   const reset = () => { setMsgs([]); try { sessionStorage.removeItem(CONV_KEY) } catch { /* */ } }
 
   const footer = (
+    <div>
+      <div className="mb-2 flex items-center gap-2">
+        <OnlyCuratedChip on={onlyCurated} onChange={setOnlyCurated} />
+        <span className="text-[12px] text-faint">{onlyCurated ? 'só aprovados pela comunidade' : 'curados + lugares da cidade'}</span>
+      </div>
       <form className="flex gap-2"
         onSubmit={(e) => { e.preventDefault(); if (text.trim()) send(text) }}>
         <input value={text} onChange={(e) => setText(e.target.value.slice(0, 300))} maxLength={300} enterKeyHint="send"
@@ -86,6 +93,7 @@ export function QuickSearch() {
           {busy ? <LoaderCircle size={18} className="animate-spin" /> : <Send size={18} />}
         </button>
       </form>
+    </div>
   )
   return (
     <Page className="pb-6" footer={footer}>

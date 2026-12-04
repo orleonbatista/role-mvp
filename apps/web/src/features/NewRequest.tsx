@@ -14,6 +14,7 @@ import { CheersMugs } from '../ui/Celebrate'
 import type { Criteria, Occasion, Vibe } from '../lib/types'
 import { placeById } from '../data/seeds/places'
 import { editOption } from '../data/remote'
+import { OnlyCuratedChip, useOnlyCurated } from '../ui/OnlyCurated'
 
 const EXAMPLES = [
   'aniversário pra 14 pessoas sábado em Pinheiros, até R$ 90',
@@ -39,6 +40,7 @@ export function NewRequest() {
   const [occasion, setOccasion] = useState<Occasion | undefined>((params.get('o') as Occasion) || undefined)
   const [group, setGroup] = useState<number | undefined>()
   const [vibes, setVibes] = useState<Vibe[]>([])
+  const [onlyCurated, setOnlyCurated] = useOnlyCurated()
   const [clarify, setClarify] = useState(false)
   const [ex, setEx] = useState(0)
   const turmaId = params.get('turma') ?? undefined
@@ -79,7 +81,7 @@ export function NewRequest() {
     const now = parseRequest(text)
     const vague = isVague({ ...now, occasion: occasion ?? now.occasion, vibes: [...now.vibes, ...vibes] })
     if (vague && !force && !clarify) { setClarify(true); track('clarify_shown', { text }); return }
-    const { id } = await create.mutateAsync({ text, groupId: turmaId, overrides: { occasion, groupSize: group, vibes: vibes.length ? [...new Set([...(parsed?.vibes ?? []), ...vibes])] : undefined } })
+    const { id } = await create.mutateAsync({ text, groupId: turmaId, overrides: { occasion, groupSize: group, vibes: vibes.length ? [...new Set([...(parsed?.vibes ?? []), ...vibes])] : undefined, onlyCurated: onlyCurated || undefined } })
     // editar = novo pedido no lugar do antigo (a votação recomeça com as opções novas)
     if (replaces && /^r-[a-z0-9-]{1,24}$/.test(replaces)) await del.mutateAsync(replaces).catch(() => {})
     // o lugar escolhido no chat entra na votação (o pedido sobe pro servidor em segundo plano; tenta algumas vezes)
@@ -181,6 +183,12 @@ export function NewRequest() {
         </AnimatePresence>
 
         <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0, transition: { delay: 0.2, duration: 0.5, ease } }}>
+          <p className="mb-2.5 mt-7 text-[13px] uppercase tracking-[0.14em] text-mute">Lugares</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <OnlyCuratedChip on={onlyCurated} onChange={setOnlyCurated} />
+            <span className="text-[12px] text-faint">{onlyCurated ? 'só o que a comunidade aprovou' : 'curados primeiro, completa com lugares reais da cidade'}</span>
+          </div>
+
           <p className="mb-2.5 mt-7 text-[13px] uppercase tracking-[0.14em] text-mute">Ocasião</p>
           <div className="flex flex-wrap gap-2">
             {OCCASIONS.map((o) => (

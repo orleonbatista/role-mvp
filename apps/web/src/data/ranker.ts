@@ -1,6 +1,6 @@
 import type { Criteria, Niche, Occasion, Place, Profile, Ranked, Tag, Vibe, When } from '../lib/types'
 import { HOODS, nicheLabel, occasionLabel, vibeLabel } from '../lib/labels'
-import { DAY_LONG, DAY_SHORT, distanceKm, isOpenAt, kmBetween } from '../lib/hours'
+import { DAY_LONG, DAY_SHORT, distanceKm, hoodCoord, isOpenAt, kmBetween } from '../lib/hours'
 
 /* "IA" local: texto livre -> critérios estruturados -> ranking explicável.
    Casamento por palavra inteira (não por pedaço), tolerante a 1 erro de digitação,
@@ -97,6 +97,26 @@ function parseWhen(tokens: string[], joined: string): When | undefined {
   return { day, hour, label: [dl, hl].filter(Boolean).join(' ') }
 }
 
+const PLACE_KIND = '(?:estacao|metro|rua|avenida|av|praca|largo|parque|shopping|terminal|estadio|arena|teatro|universidade|faculdade|hospital|mercado)'
+const STOP = new Set(['seguro', 'segura', 'com', 'para', 'pra', 'e', 'que', 'ate', 'hoje', 'amanha', 'agora', 'onde', 'bom', 'boa', 'barato', 'barata',
+  'pessoas', 'amigos', 'amigas', 'a', 'o', 'de', 'noite', 'tarde', 'segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado', 'domingo', 'tranquilo', 'legal', 'perto', 'proximo', 'r'])
+/** "perto da estação Brás" → "estacao bras"; null pra "perto de mim/casa" */
+export function whereOf(raw: string): string | undefined {
+  const m = raw.match(new RegExp(`(?:perto|proximo|proxima|pertinho|do lado|ao lado|colado|vizinho)\\s+(?:a|da|do|de|ao|a\\s+)?\\s*(${PLACE_KIND}?\\s*[a-z0-9]+(?:\\s+[a-z0-9]+){0,3})`))
+    ?? raw.match(new RegExp(`(?:^|\\s)(?:na|no|em|pela|pelo)\\s+(${PLACE_KIND}\\s+[a-z0-9]+(?:\\s+[a-z0-9]+){0,3})`))
+    ?? raw.match(new RegExp(`(?:^|\\s)(${PLACE_KIND}\\s+[a-z0-9]+(?:\\s+[a-z0-9]+){0,2})`))
+  if (!m) return undefined
+  const words: string[] = []
+  for (const w of m[1].trim().split(/\s+/)) {
+    if (/^\d/.test(w) || (STOP.has(w) && words.length && !/^(estacao|metro|rua|avenida|av|praca|largo|parque)$/.test(words[words.length - 1]))) break
+    if (STOP.has(w) && !words.length) continue
+    words.push(w)
+  }
+  const out = words.join(' ').trim()
+  if (!out || /^(mim|casa|aqui|daqui|voce|trabalho|minha regiao)$/.test(out) || out.length < 3) return undefined
+  return out
+}
+
 export function parseRequest(text: string): Criteria {
   const tokens = tokenize(text)
   const joined = ` ${tokens.join(' ')} `
@@ -119,11 +139,13 @@ export function parseRequest(text: string): Criteria {
 
   let hood = HOODS.find((h) => joined.includes(` ${norm(h)} `))
   if (!hood) hood = HOOD_ALIAS.find(([a]) => joined.includes(` ${a} `))?.[1]
+  // referência fora dos bairros conhecidos ("perto da estação Brás", "no metrô Tatuapé"): o app geocodifica depois
+  const where = hood ? undefined : whereOf(raw)
 
   const k = raw.match(/(?:ate|em|raio de|no maximo|max(?:imo)?|a)\s*(\d{1,2})\s*(?:km|quilometros?)\b/)
   const maxKm = k ? Math.min(30, Math.max(1, Number(k[1]))) : /minha regiao|perto de mim|perto de casa|aqui perto|perto daqui|do lado de casa/.test(raw) ? 5 : undefined
 
-  return { occasion, groupSize, budget, hood, maxKm, niches, vibes, tags, when: parseWhen(tokens, joined), unmet: [] }
+  return { occasion, groupSize, budget, hood, ...(where ? { where } : {}), maxKm, niches, vibes, tags, when: parseWhen(tokens, joined), unmet: [] }
 }
 
 const NICHE_REASON: Record<Niche, string> = {
@@ -188,10 +210,15 @@ export function rank(places: Place[], c: Criteria, profile?: Profile | null): Ra
     } else if (isVague(c) && place.price > 200) score -= 2
 
     if (c.hood) {
-      if (place.hood === c.hood) { score += 2.5; why.push([2.4, `Fica em ${place.hood}`]) }
+      // distância real quando o lugar tem coordenada (referências como "estação Brás" não são bairro de ninguém)
+      const at = hoodCoord(c.hood)
+      const kmPt = at ? kmBetween({ lat: at[0], lng: at[1] }, place) : undefined
+      if (place.hood === c.hood || (kmPt !== undefined && kmPt <= 1.2)) { score += 2.5; why.push([2.4, place.hood === c.hood ? `Fica em ${place.hood}` : `Pertinho de ${c.hood}`]) }
       else {
         // fora da região pedida: pesa pela distância até ela (perto ainda serve; do outro lado da cidade não)
-        const km = distanceKm(c.hood, place.hood)
+        const km = kmPt ?? distanceKm(c.hood, place.hood)
+        // longe demais da região pedida: não entra, por melhor que seja o resto (curado ou não)
+        if (km !== undefined && km > 7) { score -= 50; warn.push(`A ~${Math.round(km)} km de ${c.hood}`) } else
         if (km === undefined || km <= 2) score -= 0.5
         else if (km <= 4) { score += 0.5; why.push([1.2, `Perto de ${c.hood} (~${Math.round(km)} km)`]) }
         else { score -= Math.min(6, (km - 3) * 1.2); warn.push(`A ~${Math.round(km)} km de ${c.hood}`) }

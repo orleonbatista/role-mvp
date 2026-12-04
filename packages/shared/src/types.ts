@@ -96,6 +96,11 @@ export interface Criteria {
   groupSize: number
   budget?: number
   hood?: string
+  /** lugar de referência em texto livre que não é um bairro conhecido ("estação Brás", "Allianz Parque"):
+   *  o app geocodifica e vira hood com coordenada */
+  where?: string
+  /** só lugares curados pela comunidade (sem Google/OSM) */
+  onlyCurated?: boolean
   /** distância máxima de quem pede ("até 8 km", "perto de mim" = 5 km) */
   maxKm?: number
   niches: Niche[]

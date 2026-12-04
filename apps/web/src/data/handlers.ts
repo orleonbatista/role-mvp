@@ -10,7 +10,7 @@ import type { PickFact } from './llmPrompt'
 import { people } from './seeds/people'
 import { isCurated, placeById, places } from './seeds/places'
 import { KIND_LABEL, nicheLabel, occasionLabel } from '../lib/labels'
-import { DAY_SHORT, isOpenAt, kmBetween, kmTo } from '../lib/hours'
+import { DAY_SHORT, hoodCoord, isOpenAt, kmBetween, kmTo, registerHood } from '../lib/hours'
 import { approveLocally, fitOf, isPast, sanitizeDraft } from './extraEvents'
 import * as remote from './remote'
 import { track } from '../lib/track'
@@ -47,8 +47,28 @@ async function analyze(text: string, overrides?: Partial<Criteria>) {
   c = await refineWithLLM(text, c)
   lastAi = { ...c }
   for (const [k, v] of Object.entries(overrides ?? {})) if (v !== undefined && !(Array.isArray(v) && !v.length)) (c as any)[k] = v
+  await resolveWhere(c)
   c.unmet = unmetFor(c, places)
   return c
+}
+
+/** referência que não é bairro conhecido (a IA ou as regras acharam "Brás", "estação Brás", "Allianz Parque"):
+ *  geocodifica no servidor e vira uma região com coordenada, pra distância e busca no Google valerem dali */
+const whereCache = new Map<string, { name: string; at: [number, number] } | null>()
+async function resolveWhere(c: Criteria) {
+  const q = c.hood && !hoodCoord(c.hood) ? c.hood : !c.hood ? c.where : undefined
+  if (!q) return
+  const key = q.toLowerCase()
+  if (!whereCache.has(key)) {
+    const g = await Promise.race([remote.geoSearch(`${q} São Paulo`).catch(() => null), delay(4500).then(() => null)])
+    const kind = /^esta[cç][aã]o\b/i.test(q) ? 'Estação ' : /^metr[oô]\b/i.test(q) ? 'Metrô ' : ''
+    whereCache.set(key, g ? { name: kind && !g.name.toLowerCase().startsWith(kind.trim().toLowerCase()) ? kind + g.name : g.name, at: [g.lat, g.lng] } : null)
+  }
+  const hit = whereCache.get(key)
+  if (!hit) return
+  registerHood(hit.name, hit.at)
+  c.hood = hit.name
+  c.where = q
 }
 
 /** Curadores simulados: só quem entende do assunto responde, com texto que cita a ocasião. */
@@ -101,11 +121,16 @@ function rankLayered(c: Criteria, profile: Profile | null | undefined, exclude =
   // o que um curador marcou como piorou/fechou não é recomendado
   const fresh = (p: Place) => isCurated(p) && curationState(p) !== 'vencida'
   const ok = (p: Place) => !p.curationOff && !exclude.has(p.id)
+  // "só curados": nada do Google/OSM, só o que a comunidade aprovou (inclusive curadoria vencida, no fim da fila)
+  if (c.onlyCurated) return rank(places.filter((p) => isCurated(p) && ok(p)), c, profile).filter((r) => r.score > -20).sort((a, b) => b.score - a.score).slice(0, n)
   const cur = rank(places.filter((p) => fresh(p) && live(p) && ok(p)), c, profile)
   const good = cur.filter((r) => r.match >= CURATED_OK)
   if (good.length >= n) return good.slice(0, n)
   const base = rank(places.filter((p) => !fresh(p) && ok(p)), c, profile)
-  return [...good, ...[...cur.filter((r) => r.match < CURATED_OK), ...base].sort((a, b) => b.score - a.score)].slice(0, n)
+  const all = [...good, ...[...cur.filter((r) => r.match < CURATED_OK), ...base].sort((a, b) => b.score - a.score)]
+  // fora da região pedida (> 7 km) só entra se não sobrar nada perto
+  const near = all.filter((r) => r.score > -20)
+  return (near.length ? near : all).slice(0, n)
 }
 
 /* ---------- curadoria da IA sobre os candidatos ---------- */
@@ -462,10 +487,10 @@ export const handlers = [
 
   /** busca rápida: descreve o que quer e recebe uma lista, sem pedido nem votação (nada fica salvo) */
   http.post('/api/quick', async ({ request }) => {
-    const body = (await request.json()) as { text: string }
-    const criteria = await analyze(body.text)
+    const body = (await request.json()) as { text: string; onlyCurated?: boolean }
+    const criteria = await analyze(body.text, body.onlyCurated ? { onlyCurated: true } : undefined)
     const profile = await getProfile()
-    await Promise.race([discoverForRequest(criteria, profile?.home, body.text).catch(() => 0), delay(7000)])
+    if (!criteria.onlyCurated) await Promise.race([discoverForRequest(criteria, profile?.home, body.text).catch(() => 0), delay(7000)])
     const tmp: RoleRequest = { id: uid('q'), authorId: 'me', text: body.text.trim(), criteria, createdAt: Date.now(), status: 'aberto' }
     let top = rankLayered(criteria, profile, new Set(), 10)
     const picked = await curateWithLLM(tmp, top, profile)
@@ -485,7 +510,7 @@ export const handlers = [
       void remote.pushExample({ text: body.text.trim(), ai: a, final: f, corrected: JSON.stringify(a) !== JSON.stringify(f), unmet: criteria.unmet, engine: ai.source?.engine ?? 'regras' })
     }
     // descoberta ao vivo no Google pro que o pedido descreve (até 6 s; sem Google segue com o que já tem)
-    await Promise.race([discoverForRequest(criteria, profile?.home, body.text).catch(() => 0), delay(7000)])
+    if (!criteria.onlyCurated) await Promise.race([discoverForRequest(criteria, profile?.home, body.text).catch(() => 0), delay(7000)])
     const req: RoleRequest = {
       id: uid('r'), authorId: 'me', text: body.text.trim(), criteria, createdAt: Date.now(), status: 'aberto',
       times: timeOptions(criteria), groupId: /^t-[a-z0-9]{10}$/.test(body.groupId ?? '') ? body.groupId : undefined,

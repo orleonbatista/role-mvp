@@ -91,6 +91,8 @@ db.exec(`
 `)
 
 // migração: coluna com o resumo do lugar do Google na sugestão (bancos criados antes dela)
+// orçamento mensal do Google por SKU (teto do gratuito): o app reserva antes de cada chamada paga
+db.exec('CREATE TABLE IF NOT EXISTS google_usage (month TEXT NOT NULL, sku TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (month, sku))')
 if (!db.prepare("SELECT 1 FROM pragma_table_info('suggestions') WHERE name = 'place'").get()) db.exec('ALTER TABLE suggestions ADD COLUMN place TEXT')
 if (!db.prepare("SELECT 1 FROM pragma_table_info('requests') WHERE name = 'group_id'").get()) db.exec('ALTER TABLE requests ADD COLUMN group_id TEXT')
 if (!db.prepare("SELECT 1 FROM pragma_table_info('base_areas') WHERE name = 'radius'").get()) db.exec('ALTER TABLE base_areas ADD COLUMN radius INTEGER NOT NULL DEFAULT 2500')
@@ -846,6 +848,26 @@ function handlePeople(method, path, body, device, now) {
   return null
 }
 
+/* ---------- teto mensal do Google (grátis por SKU, com 10% de folga pra contagem que escapa) ----------
+   Grátis/mês (Google Maps Platform, mar/2025): Text Search Pro 5.000; Text Search e Place Details Enterprise
+   + Atmosphere 1.000 cada; Place Details Photos 1.000; Maps Static 10.000. IDs only não cobra. */
+export const GOOGLE_FREE = { text_pro: 5000, text_ent_atm: 1000, details_ent_atm: 1000, photo: 1000, static: 10000 }
+const GOOGLE_CAP = Object.fromEntries(Object.entries(GOOGLE_FREE).map(([k, v]) => [k, Math.floor(v * 0.9)]))
+const monthKey = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 7) // mês do Brasil (UTC-3)
+export function googleReserve(sku, n = 1) {
+  const cap = GOOGLE_CAP[sku]
+  if (!cap) return null
+  // atômico: só soma se couber no teto; sem linha de volta = estourou
+  const r = db.prepare(`INSERT INTO google_usage (month, sku, n) VALUES (?, ?, ?)
+    ON CONFLICT (month, sku) DO UPDATE SET n = google_usage.n + excluded.n WHERE google_usage.n + excluded.n <= ? RETURNING n`).get(monthKey(), sku, n, cap)
+  return r ? { ok: true, used: Number(r.n), cap } : { ok: false, used: cap, cap }
+}
+export function googleUsage() {
+  const m = monthKey()
+  const used = Object.fromEntries(db.prepare('SELECT sku, n FROM google_usage WHERE month = ?').all(m).map((r) => [r.sku, Number(r.n)]))
+  return { month: m, skus: Object.fromEntries(Object.entries(GOOGLE_CAP).map(([k, cap]) => [k, { used: used[k] ?? 0, cap, free: GOOGLE_FREE[k] }])) }
+}
+
 export function handleApi(method, path, req, body) {
   const device = str(req.headers['x-device'], 40)
   const write = method === 'POST'
@@ -859,6 +881,12 @@ export function handleApi(method, path, req, body) {
     if (db.prepare('SELECT 1 FROM sessions WHERE device = ? LIMIT 1').get(device)) return bad('has_session', 409)
     return ok({ token: newSession(device) })
   }
+  if (method === 'POST' && path === '/api/google/reserve') {
+    const sku = String(body.sku ?? ''), n = Math.max(1, Math.min(20, int(body.n, 1)))
+    const r = googleReserve(sku, n)
+    return r ? ok(r) : bad('sku')
+  }
+  if (method === 'GET' && path === '/api/google/usage') return ok(googleUsage())
   if (method === 'GET' && path === '/api/health') return ok({ ok: true, db: true, at: now, profileEpoch: Number(db.prepare("SELECT v FROM meta WHERE k = 'profile_epoch'").get()?.v ?? 0) })
   if (/^\/api\/(me|reviews|ratings|groups)\b|^\/api\/places\/[^/]+\/reviews$/.test(path)) {
     if (!RE.device.test(device)) return bad('device')
