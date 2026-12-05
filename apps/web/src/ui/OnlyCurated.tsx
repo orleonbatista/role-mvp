@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { BadgeCheck } from 'lucide-react'
 import { Chip } from './primitives'
 
-/* "Só curados": a busca usa só lugares que a comunidade aprovou (sem Google nem OpenStreetMap).
+/* "Só curados": a busca usa só lugares que a comunidade aprovou (sem Google).
    A escolha vale pra todas as buscas do aparelho até a pessoa desligar. */
 const KEY = 'role.onlyCurated'
 const read = () => { try { return localStorage.getItem(KEY) === '1' } catch { return false } }

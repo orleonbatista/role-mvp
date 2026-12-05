@@ -24,8 +24,12 @@ const HIST_KEY = 'role.quick.hist'
 const MAX_TURNS = 8
 const load = <T,>(k: string, store: Storage, fb: T): T => { try { return JSON.parse(store.getItem(k) ?? '') as T } catch { return fb } }
 
-function describe(c: Criteria, n: number): string {
-  if (!n) return 'Não achei nada com isso. Tenta outro bairro, outro estilo ou um orçamento maior.'
+function describe(c: Criteria, n: number, degraded = false, term = ''): string {
+  const t = term && term.length <= 30 ? `“${term}”` : 'isso'
+  if (degraded) return n
+    ? `O Google não respondeu agora (limite do dia), então só olhei os lugares curados${c.maxKm ? ' perto de você' : ''}: ${n} ${n === 1 ? 'opção' : 'opções'} que chegam perto de ${t}. Tenta de novo mais tarde pra ver tudo.`
+    : `O Google não respondeu agora (limite do dia) e nenhum lugar curado${c.maxKm ? ' perto de você' : ''} bate com ${t}. Tenta de novo mais tarde.`
+  if (!n) return c.maxKm ? `Não achei ${t} perto de você. Tenta “até 10 km” ou outro bairro.` : 'Não achei nada com isso. Tenta outro bairro, outro estilo ou um orçamento maior.'
   const what = c.niches.length ? c.niches.slice(0, 2).map((x) => nicheLabel(x).toLowerCase()).join(' e ') : 'lugares'
   const bits = [c.hood && `em ${c.hood}`, c.budget && `até R$ ${c.budget}`, c.groupSize > 1 && `pra ${c.groupSize}`, c.when?.label].filter(Boolean)
   return `Achei ${n} ${n === 1 ? 'opção' : 'opções'} de ${what}${bits.length ? ` ${bits.join(', ')}` : ''}. Quer refinar? Ex.: “mais barato”, “com área externa”, “perto do metrô”.`
@@ -68,8 +72,8 @@ export function QuickSearch() {
     track('quick_search_sent', { turn: userTurns.length + 1 })
     try {
       const r = await fetch('/api/quick', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: query, onlyCurated }) })
-      const d = (await r.json()) as { criteria: Criteria; results: Ranked[] }
-      setMsgs((m) => [...m, { id: id + 1, role: 'ai', text: describe(d.criteria, d.results.length), results: d.results.slice(0, 6), query }])
+      const d = (await r.json()) as { criteria: Criteria; results: Ranked[]; degraded?: boolean; term?: string }
+      setMsgs((m) => [...m, { id: id + 1, role: 'ai', text: describe(d.criteria, d.results.length, d.degraded, d.term), results: d.results.slice(0, 6), query }])
       const h = [g.text, ...hist.filter((x) => x !== g.text)].slice(0, 12)
       setHist(h); try { localStorage.setItem(HIST_KEY, JSON.stringify(h)) } catch { /* */ }
     } catch {

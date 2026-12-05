@@ -5,8 +5,8 @@ import { createReadStream } from 'node:fs'
 //   node apps/api/server.mjs        (ou apps\api\start.cmd, que também abre o túnel)
 import http from 'node:http'
 import { moderationRules } from '../../packages/shared/src/llmPrompt.ts'
-import { deviceForLogin, isAdminReq, resolveSession, checkDeadlines, ogPage, photoFile, placePhotoFile, avatarFile, dropPushSub, hooks, pushSubsOf, adminKeyFile, similarExamples, googleLogin, insertReview, placeTexts, dataDir, handleApi, insertPlace, placeForModeration, purgeGoogleSnaps, validLatLng } from './api.mjs'
-import { geoFromCep, geoReverse, geoSearch } from './geo.mjs'
+import { deviceForLogin, isAdminReq, resolveSession, checkDeadlines, ogPage, photoFile, placePhotoFile, avatarFile, dropPushSub, hooks, pushSubsOf, adminKeyFile, similarExamples, googleLogin, insertReview, placeTexts, dataDir, handleApi, insertPlace, placeForModeration, purgeGoogleSnaps, validLatLng, gphotoGet, gphotoPut, gphotoFile, gphotoName, purgeGphotos } from './api.mjs'
+import { cepAddress } from './geo.mjs'
 import { createAi } from './ai.mjs'
 import { DEFAULT_ORIGINS, makeAllowedOrigin, sameOrigin, send, who } from './http-util.mjs'
 import { createPush } from './push.mjs'
@@ -98,6 +98,12 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' })
     return createReadStream(f).pipe(res)
   }
+  if (req.method === 'GET' && (mm = path.match(/^\/media\/g\/([a-f0-9]{32})\.jpg$/))) {
+    const f = gphotoFile(mm[1])
+    if (!f) { res.writeHead(404); return res.end() }
+    res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=2592000', 'X-Content-Type-Options': 'nosniff' })
+    return createReadStream(f).pipe(res)
+  }
   // convite de agenda (.ics) pro Calendário do iPhone, Outlook etc.: só formata o que veio no link (nada é lido nem guardado)
   if (req.method === 'GET' && path === '/ics') {
     const q = new URL(req.url, 'http://x').searchParams
@@ -142,27 +148,32 @@ const server = http.createServer(async (req, res) => {
       try { body = JSON.parse(raw || '{}') } catch { return send(res, 400, { error: 'bad_json' }, origin) }
     }
     if (req.method === 'GET' && path === '/api/push/key') return send(res, 200, { key: push.publicKey }, origin)
-    // região de quem se cadastra: CEP ou GPS (arredondado a ~1 km) → nome da região
+    // foto do Google já guardada? (GET) / guarda a que este aparelho acabou de pegar no Google (POST com o endereço
+    // temporário da foto: o servidor baixa de googleusercontent.com, sem chave)
+    if (path === '/api/gphoto') {
+      const n = req.method === 'GET' ? new URL(req.url, 'http://x').searchParams.get('n') : body?.name
+      if (!gphotoName(n)) return send(res, 400, { error: 'name' }, origin)
+      if (req.method === 'GET') { const url = gphotoGet(n); return url ? send(res, 200, { url }, origin) : send(res, 404, { error: 'miss' }, origin) }
+      if (write) {
+        const have = gphotoGet(n)
+        if (have) return send(res, 200, { url: have }, origin)
+        let u
+        try { u = new URL(String(body?.uri ?? '')) } catch { return send(res, 400, { error: 'uri' }, origin) }
+        if (u.protocol !== 'https:' || !/(^|\.)googleusercontent\.com$/.test(u.hostname)) return send(res, 400, { error: 'uri' }, origin)
+        try {
+          const r = await fetch(u, { signal: AbortSignal.timeout(8000), redirect: 'follow' })
+          const type = r.headers.get('content-type') ?? ''
+          const buf = Buffer.from(await r.arrayBuffer())
+          if (!r.ok || !/^image\//.test(type) || buf.length < 1000 || buf.length > 3_000_000) return send(res, 422, { error: 'image' }, origin)
+          return send(res, 200, { url: gphotoPut(n, buf) }, origin)
+        } catch (e) { console.warn('gphoto:', e.message); return send(res, 422, { error: 'fetch' }, origin) }
+      }
+    }
+    // CEP → endereço (Correios via BrasilAPI/ViaCEP); a coordenada o app pega no Google
     let gm
     if (req.method === 'GET' && (gm = path.match(/^\/api\/geo\/cep\/(\d{8})$/))) {
-      try { const g = await geoFromCep(gm[1]); return g ? send(res, 200, g, origin) : send(res, 404, { error: 'cep' }, origin) }
-      catch (e) { console.warn('cep:', e.message); return send(res, 502, { error: 'geo' }, origin) }
-    }
-    // lugar de referência do pedido ("perto da estação Brás") → coordenada
-    if (req.method === 'GET' && path === '/api/geo/search') {
-      const q = String(new URL(req.url, 'http://x').searchParams.get('q') ?? '').trim().slice(0, 80)
-      if (q.length < 3) return send(res, 400, { error: 'q' }, origin)
-      const nr = String(new URL(req.url, 'http://x').searchParams.get('near') ?? '').split(',').map(Number)
-      const near = nr.length === 2 && validLatLng(nr[0], nr[1]) ? nr : null
-      try { const g = await geoSearch(q, near); return g ? send(res, 200, g, origin) : send(res, 404, { error: 'not_found' }, origin) }
-      catch (e) { console.warn('geo search:', e.message); return send(res, 404, { error: 'geo' }, origin) } // 502 viraria a página de manutenção do CloudFront
-    }
-    if (req.method === 'GET' && path === '/api/geo/rev') {
-      const u = new URL(req.url, 'http://x').searchParams
-      const lat = Number(u.get('lat')), lng = Number(u.get('lng'))
-      if (!validLatLng(lat, lng)) return send(res, 400, { error: 'coords' }, origin)
-      try { return send(res, 200, await geoReverse(lat, lng), origin) }
-      catch (e) { console.warn('rev:', e.message); return send(res, 502, { error: 'geo' }, origin) }
+      try { const g = await cepAddress(gm[1]); return g ? send(res, 200, g, origin) : send(res, 404, { error: 'cep' }, origin) }
+      catch (e) { console.warn('cep:', e.message); return send(res, 404, { error: 'geo' }, origin) }
     }
     // login com Google: valida o ID token no Google (assinatura, validade, público = nosso app, e-mail verificado)
     if (write && path === '/api/auth/google') {
@@ -224,7 +235,7 @@ const server = http.createServer(async (req, res) => {
 // (opções da votação) saem depois de 30 dias, a não ser que a comunidade tenha confirmado o lugar (catálogo).
 // Na Lambda não há processo vivo: as rotinas rodam pela ação "tick" (agendada no EventBridge).
 if (!process.env.AWS_LAMBDA_FUNCTION_NAME) (await import('./db.mjs')).releaseMigrationLock()
-export function tick() { purgeGoogleSnaps(); checkDeadlines() }
+export function tick() { purgeGoogleSnaps(); checkDeadlines(); purgeGphotos() }
 const onLambda = Boolean(process.env.AWS_LAMBDA_FUNCTION_NAME)
 if (!onLambda) {
   purgeGoogleSnaps()

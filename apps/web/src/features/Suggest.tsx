@@ -67,7 +67,7 @@ export function SuggestPage() {
 
   // lugar novo do Google → vira lugar do catálogo comunitário: a pessoa confirma nome/estilo/vibe/ocasião/preço,
   // pré-preenchidos pela IA a partir do comentário (ou por regras, com o PC desligado)
-  // lugar real ainda não curado (base OSM ou resultado do Google) → quem sugere confirma e ele vira curado
+  // lugar real ainda não curado (resultado do Google) → quem sugere confirma e ele vira curado
   const isNew = !!picked?.place.source && !isCommunity(placeById.get(picked.place.id) ?? picked.place)
   const [conf, setConf] = useState<Confirm | null>(null)
   const [ai, setAi] = useState<{ engine: string; flag: string | null; busy: boolean }>({ engine: '', flag: null, busy: false })

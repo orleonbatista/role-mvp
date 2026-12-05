@@ -1,3 +1,4 @@
+import { cget, cset } from './gcache'
 import type { Place } from './types'
 import { track } from './track'
 import { reserve } from './gbudget'
@@ -44,13 +45,15 @@ const dayKey = () => `role.glive.${new Date().toLocaleDateString('sv-SE')}`
 const left = () => { try { return DEVICE_DAILY - Number(localStorage.getItem(dayKey()) ?? 0) } catch { return DEVICE_DAILY } }
 const spend = () => { try { localStorage.setItem(dayKey(), String(Number(localStorage.getItem(dayKey()) ?? 0) + 1)) } catch { /* */ } }
 
-const mem = new Map<string, LiveInfo>() // só memória: some ao fechar o app
+const mem = new Map<string, LiveInfo>() // memória da sessão; no aparelho, 10 dias (gcache)
 const oMatch = new Map<string, string | null>() // lugares antigos do OSM (catálogo legado) → place_id
 
 async function resolvePlaceId(p: Place): Promise<string | null> {
   if (p.id.startsWith('g-')) return p.id.slice(2)
   if (!p.id.startsWith('o-')) return null
   if (oMatch.has(p.id)) return oMatch.get(p.id)!
+  const known = await cget<string>(`oid|${p.id}`, 60 * 86_400_000)
+  if (known) { oMatch.set(p.id, known); return known }
   const r = await fetch('https://places.googleapis.com/v1/places:searchText', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': KEY!, 'X-Goog-FieldMask': 'places.id' }, // "IDs only": sem custo
@@ -63,6 +66,7 @@ async function resolvePlaceId(p: Place): Promise<string | null> {
   if (!r.ok) throw new Error(String(r.status))
   const id = ((await r.json()) as { places?: { id: string }[] }).places?.[0]?.id ?? null
   oMatch.set(p.id, id)
+  if (id) void cset(`oid|${p.id}`, id)
   return id
 }
 
@@ -82,6 +86,8 @@ export async function liveInfo(p: Place, opts: { group?: boolean } = {}): Promis
   if (!KEY) return { ok: false, reason: 'off' }
   const ck = `${p.id}|${opts.group ? 1 : 0}`
   if (mem.has(ck)) return { ok: true, info: mem.get(ck)! }
+  const saved = await cget<LiveInfo>(`live|${ck}`)
+  if (saved) { mem.set(ck, saved); return { ok: true, info: saved } }
   if (left() <= 0) return { ok: false, reason: 'limite' }
   try {
     const pid = await resolvePlaceId(p)
@@ -114,6 +120,7 @@ export async function liveInfo(p: Place, opts: { group?: boolean } = {}): Promis
       group: opts.group ? { goodForGroups: g.goodForGroups, reservable: g.reservable, liveMusic: g.liveMusic, outdoorSeating: g.outdoorSeating } : undefined,
     }
     mem.set(ck, info)
+    void cset(`live|${ck}`, info)
     return { ok: true, info }
   } catch {
     return { ok: false, reason: 'erro' }

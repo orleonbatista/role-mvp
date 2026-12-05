@@ -255,6 +255,8 @@ export function rank(places: Place[], c: Criteria, profile?: Profile | null): Ra
     } else if (c.maxKm && profile?.home && place.lat != null) {
       const km = kmBetween(profile.home, place) ?? 99
       if (km <= c.maxKm) { score += 1.2; why.push([1.6, `A ~${km.toFixed(km < 10 ? 1 : 0).replace('.', ',')} km de você`]) }
+      // bem fora do raio pedido ("perto de mim" = 5 km): sai da lista em vez de aparecer como "combina"
+      else if (km > c.maxKm * 1.6) { score -= 50; warn.push(`A ~${Math.round(km)} km, fora do raio pedido`) }
       else { score -= 6; warn.push(`A ~${Math.round(km)} km, fora do raio pedido`) }
     } else if (profile?.hood) {
       const km = distanceKm(profile.hood, place.hood)

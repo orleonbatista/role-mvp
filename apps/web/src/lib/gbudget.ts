@@ -2,7 +2,7 @@ import type { GoogleSku } from '../data/remote'
 
 /* Teto mensal do Google: antes de cada chamada paga, o app reserva no servidor, que conta por SKU no mês e recusa
    ao chegar a 90% do gratuito. Sem servidor (fora do ar), não chama o Google: o teto vale mais que a busca.
-   Quando o servidor diz "esgotou", o aparelho para de perguntar por 30 min (a lista segue com curados e OSM). */
+   Quando o servidor diz "esgotou", o aparelho para de perguntar por 30 min (a lista segue com os curados). */
 const blocked = new Map<GoogleSku, number>()
 export const googleBlocked = (sku: GoogleSku) => (blocked.get(sku) ?? 0) > Date.now()
 

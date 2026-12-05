@@ -23,7 +23,7 @@ const qc = new QueryClient({ defaultOptions: { queries: { staleTime: 10_000, ref
 
 async function boot() {
   await startMocks()
-  // ordem importa: fictícios (só demo) primeiro, depois curados (comunidade, eventos), por último a base OSM
+  // ordem importa: fictícios (só demo) primeiro, depois curados (comunidade, eventos), por último a base do Google
   if (await demoOn()) { registerDemoSeeds(); await seedIfEmpty() } else await purgeSeeds()
   // a tela abre na hora: catálogo remoto e servidor chegam em segundo plano e atualizam o que estiver na tela
   const catalog = Promise.all([loadExtraEvents(), loadGooglePlaces()])

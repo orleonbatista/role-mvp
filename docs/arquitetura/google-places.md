@@ -83,3 +83,15 @@ A SKU cobrada é a do campo mais caro pedido no field mask, então a escolha dos
 3. ✅ Atmosphere só em pedido de grupo (≥ 6 pessoas ou aniversário → `/lugar/:id?grupo=1`). ⏭ Sugestões pro curador no `/indicar`.
 4. ⏭ Prioridade de foto: casa/comunidade → embed do Instagram → Google → ícone do estilo.
 5. ⏭ Métrica de custo em `/testes`: chamadas por SKU no mês × preço, contra a franquia.
+
+## Cache e fim do OpenStreetMap (05/12)
+
+- **Sem OpenStreetMap/Nominatim/Overpass.** Descoberta, referência do pedido, GPS → bairro e CEP → coordenada são todos
+  Google. CEP vira endereço pelos Correios (BrasilAPI/ViaCEP) e o endereço vira coordenada no Google. Sem Google, a lista
+  fica só com os curados e a tela diz isso.
+- **Cache no aparelho (IndexedDB, 10 dias, `lib/gcache.ts`):** buscas (básica e rica), referências, GPS reverso, busca por
+  nome, ficha ao vivo e o mapa estático. A mesma consulta não vai de novo ao Google nesse prazo.
+- **Fotos compartilhadas (servidor, 30 dias):** quem vê a foto primeiro paga 1 da cota; o servidor baixa os bytes de
+  `googleusercontent.com` e guarda em `gphoto/` no S3; todo mundo depois pega de `/gw/media/g/<hash>.jpg` (cache do
+  CloudFront). Faxina automática depois de 30 dias. Só no ambiente de teste (regra de produção: só place_id e coordenada).
+- **Testes não gastam cota:** navegador headless e contas "E2E" recebem "sem cota" do `/api/google/reserve`.

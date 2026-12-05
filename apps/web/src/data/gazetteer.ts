@@ -1,5 +1,5 @@
 /* Bairros, distritos e cidades da Grande SP que as pessoas citam nos pedidos. Só nomes: a coordenada vem do
-   geocode (Google, depois OpenStreetMap) na hora do pedido. Sem esta lista, "no Tatuapé" passava batido e a busca
+   geocode do Google (com cache) na hora do pedido. Sem esta lista, "no Tatuapé" passava batido e a busca
    caía na casa de quem pediu ou nos curados de Pinheiros. */
 
 /** nomes que também são palavras comuns: só contam depois de "no/na/em/perto d…/bairro" */

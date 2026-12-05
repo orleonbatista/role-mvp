@@ -1,3 +1,4 @@
+import { cget, cset } from '../lib/gcache'
 import { useQuery } from '@tanstack/react-query'
 import type { Home, Place } from '../lib/types'
 import { track } from '../lib/track'
@@ -19,7 +20,13 @@ export function OptionsMap({ places, home }: { places: Place[]; home?: Pick<Home
   const key = pts.map((p) => p.id).join(',')
   const ok = useQuery({
     queryKey: ['static-map', key],
-    queryFn: async () => { const r = await reserve('static'); if (r) track('google_call', { sku: 'static_map' }); return r },
+    // mesmo conjunto de pontos já reservado neste aparelho nos últimos 10 dias: a imagem vem do cache do navegador
+    queryFn: async () => {
+      if (await cget<boolean>(`map|${key}`)) return true
+      const r = await reserve('static')
+      if (r) { track('google_call', { sku: 'static_map' }); void cset(`map|${key}`, true) }
+      return r
+    },
     enabled: want, staleTime: Infinity, retry: false,
   }).data
   if (!want || !ok) return null

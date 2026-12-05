@@ -129,6 +129,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS group_messages (id TEXT PRIMARY KEY, group_id TEXT NOT NULL, device TEXT NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL);
   CREATE INDEX IF NOT EXISTS ix_gmsg ON group_messages(group_id, at);
   CREATE TABLE IF NOT EXISTS place_videos (id TEXT PRIMARY KEY, place_id TEXT NOT NULL, video_id TEXT NOT NULL, url TEXT NOT NULL, device TEXT NOT NULL, at INTEGER NOT NULL, UNIQUE (place_id, device), UNIQUE (place_id, video_id));
+  CREATE TABLE IF NOT EXISTS gphotos (hash TEXT PRIMARY KEY, name TEXT NOT NULL, bytes INTEGER NOT NULL, at INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS hidden (kind TEXT NOT NULL, target_id TEXT NOT NULL, why TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (kind, target_id));
   CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY, kind TEXT NOT NULL, target_id TEXT NOT NULL, device TEXT NOT NULL, reason TEXT NOT NULL, at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'aberta', UNIQUE (kind, target_id, device));
 `)
@@ -416,6 +417,35 @@ export const validLatLng = (lat, lng) => Number.isFinite(lat) && Number.isFinite
 
 /** remove nome/bairro de lugares do Google (g-) de pedidos e sugestões com mais de 30 dias, exceto os que a
  *  comunidade confirmou (tabela places). Fica só o place_id. */
+/* ---------- fotos do Google compartilhadas: quem vê uma foto primeiro baixa do Google (gasta 1 da cota) e o servidor
+   guarda os bytes; todo mundo depois pega daqui por 30 dias sem gastar cota. Só no ambiente de teste (em produção a
+   regra do Google é não guardar conteúdo além de place_id e coordenada). */
+export const GPHOTO_DAYS = 30
+const gHash = (name) => createHash('sha256').update(String(name)).digest('hex').slice(0, 32)
+export const gphotoName = (n) => /^places\/[A-Za-z0-9_-]{10,200}\/photos\/[A-Za-z0-9_-]{10,600}$/.test(String(n ?? ''))
+export function gphotoGet(name) {
+  const r = db.prepare('SELECT hash, at FROM gphotos WHERE hash = ?').get(gHash(name))
+  return r && Date.now() - Number(r.at) < GPHOTO_DAYS * 86_400_000 ? `/media/g/${r.hash}.jpg` : null
+}
+export function gphotoPut(name, buf) {
+  const hash = gHash(name)
+  blob.put(`gphoto/${hash}.jpg`, buf)
+  db.prepare('INSERT OR REPLACE INTO gphotos (hash, name, bytes, at) VALUES (?, ?, ?, ?)').run(hash, String(name).slice(0, 900), buf.length, Date.now())
+  return `/media/g/${hash}.jpg`
+}
+export function gphotoFile(hash) {
+  if (!/^[a-f0-9]{32}$/.test(hash)) return null
+  const r = db.prepare('SELECT at FROM gphotos WHERE hash = ?').get(hash)
+  if (!r || Date.now() - Number(r.at) > GPHOTO_DAYS * 86_400_000) return null
+  return blob.file(`gphoto/${hash}.jpg`)
+}
+/** faxina: foto guardada há mais de 30 dias sai do S3 e do banco (até 200 por rodada) */
+export function purgeGphotos() {
+  const old = db.prepare('SELECT hash FROM gphotos WHERE at < ? LIMIT 200').all(Date.now() - GPHOTO_DAYS * 86_400_000)
+  for (const r of old) { blob.del(`gphoto/${r.hash}.jpg`); db.prepare('DELETE FROM gphotos WHERE hash = ?').run(r.hash) }
+  return old.length
+}
+
 export function purgeGoogleSnaps() {
   const cut = Date.now() - 30 * 86_400_000
   const community = new Set(db.prepare("SELECT id FROM places WHERE status = 'ok'").all().map((r) => r.id))
@@ -929,6 +959,10 @@ export function handleApi(method, path, req, body) {
     return ok({ token: newSession(device) })
   }
   if (method === 'POST' && path === '/api/google/reserve') {
+    // testes automáticos (E2E, auditoria: navegador headless ou conta "E2E …") não gastam a cota do Google:
+    // três rodadas da auditoria tinham esgotado a cota diária de buscas e as fotos sumiram pra todo mundo
+    const ua = String(req.headers['user-agent'] ?? '')
+    if (/HeadlessChrome|Playwright/i.test(ua) || /^\[?E2E\]?/.test(userName(device) ?? '')) return ok({ ok: false, used: 0, cap: 0, test: true })
     const sku = String(body.sku ?? ''), n = Math.max(1, Math.min(20, int(body.n, 1)))
     const r = googleReserve(sku, n)
     return r ? ok(r) : bad('sku')

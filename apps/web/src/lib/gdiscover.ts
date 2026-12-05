@@ -1,14 +1,14 @@
 import type { Criteria, Home, Niche, Place } from './types'
-import { FIELDS, fromSnap, toPlace } from './places'
-import { hoodCoord, knownHoodNear } from './hours'
+import { FIELDS, toPlace } from './places'
+import { hoodCoord } from './hours'
 import { registerPlace } from '../data/seeds/places'
 import { track } from './track'
-import { googleBlocked, reserve } from './gbudget'
+import { googleJson } from './gcache'
 
 /* Descoberta só pelo Google (Text Search, campos Pro: 5.000 grátis/mês; teto mensal no servidor, gbudget.ts).
-   Só entram lugares em funcionamento (businessStatus OPERATIONAL). Nada é salvo: os resultados ficam em memória
-   enquanto o app está aberto (camada BASE, "sem curadoria"); o que a comunidade confirma vira curado e aí sim é
-   guardado — só o place_id + o que a pessoa confirmou. */
+   Só entram lugares em funcionamento (businessStatus OPERATIONAL). Cada resposta fica 10 dias no aparelho
+   (gcache.ts): a mesma busca não vai de novo ao Google. Sem OpenStreetMap (dados desatualizados): sem Google,
+   a lista fica com os curados da comunidade. */
 
 const KEY = import.meta.env.VITE_PLACES_KEY as string | undefined
 const DEVICE_DAILY = 60
@@ -34,21 +34,18 @@ export const limits = {
 const done = new Map<string, Promise<Place[]>>() // memória da sessão: mesma busca não repete
 const km = (a: { lat: number; lng: number }, b: Place) => (b.lat == null || b.lng == null ? 99 : Math.hypot((a.lat - b.lat) * 111, (a.lng - b.lng) * 102))
 
-/** Google recusou por cota (429/403): por 10 min nem tenta, vai direto pro plano B (OpenStreetMap) */
+/** Google recusou por cota (429/403): por 10 min nem tenta (a lista segue com os curados) */
 let googleDownUntil = 0
 export const googleDown = () => Date.now() < googleDownUntil
 
 export async function discover(query: string, center: { lat: number; lng: number }, radius = RADIUS): Promise<Place[]> {
-  if (!KEY || googleDown()) return []
+  if (!KEY) return []
   const ck = `${query}|${center.lat.toFixed(2)},${center.lng.toFixed(2)}|${radius}`
   if (!done.has(ck)) {
-    if (used() >= DEVICE_DAILY) return []
     done.set(ck, (async () => {
-      try {
-        if (!(await reserve('text_pro'))) { done.delete(ck); return [] }
-        spend()
+      const res = await googleJson<{ places?: Parameters<typeof toPlace>[0][] }>(`ts|${ck}`, 'text_pro', () => {
         track('google_call', { sku: 'text_pro' })
-        const r = await fetch('https://places.googleapis.com/v1/places:searchText', {
+        return fetch('https://places.googleapis.com/v1/places:searchText', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': KEY, 'X-Goog-FieldMask': FIELDS },
           body: JSON.stringify({
@@ -57,18 +54,18 @@ export async function discover(query: string, center: { lat: number; lng: number
           }),
           signal: AbortSignal.timeout(8000),
         })
-        if (!r.ok) { done.delete(ck); spend(-1); if (r.status === 429 || r.status === 403) googleDownUntil = Date.now() + 10 * 60_000; return [] } // falha (ex.: 429 do Google) não gasta a cota do aparelho
-        const j = (await r.json()) as { places?: Parameters<typeof toPlace>[0][] }
-        const out: Place[] = []
-        for (const g of j.places ?? []) {
-          if (g.businessStatus && g.businessStatus !== 'OPERATIONAL') continue // fechou (temporária ou definitivamente)
-          const p: Place = { ...toPlace(g, query), curation: 'base' }
-          if (km(center, p) > (radius / 1000) * 1.3) continue
-          registerPlace(p)
-          out.push(p)
-        }
-        return out
-      } catch { done.delete(ck); spend(-1); return [] }
+      }, () => !googleDown() && used() < DEVICE_DAILY)
+      if (!res.ok) { done.delete(ck); if (res.status === 429 || res.status === 403) googleDownUntil = Date.now() + 10 * 60_000; return [] }
+      if (!res.cached) spend()
+      const out: Place[] = []
+      for (const g of res.data.places ?? []) {
+        if (g.businessStatus && g.businessStatus !== 'OPERATIONAL') continue // fechou (temporária ou definitivamente)
+        const p: Place = { ...toPlace(g, query), curation: 'base' }
+        if (km(center, p) > (radius / 1000) * 1.3) continue
+        registerPlace(p)
+        out.push(p)
+      }
+      return out
     })())
   }
   return done.get(ck)!
@@ -79,62 +76,7 @@ export async function discoverForTaste(center: { lat: number; lng: number } | un
   if (!center) return 0
   const qs = (niches.length ? niches : (['drinks', 'boteco'] as Niche[])).slice(0, 3).map((n) => QUERY[n] ?? 'bar')
   const lists = await Promise.all(qs.map((q) => discover(q, center)))
-  const n = new Set(lists.flat().map((p) => p.id)).size
-  // plano B (OpenStreetMap) só quando o Google não está disponível (fora do ar, sem chave ou teto do mês);
-  // Google respondendo sem nada no raio não é motivo pra outra chamada
-  if (n > 0 || !googleUnavailable('text_pro')) return n
-  return (await discoverOSM(center)).length
-}
-
-/* ---------- plano B: OpenStreetMap (Overpass) ----------
-   Bares, botecos, restaurantes, cafés e baladas cadastrados no OpenStreetMap num raio de 5 km. Gratuito e aberto
-   (dados © colaboradores do OpenStreetMap, licença ODbL: a Home mostra o crédito). Entra como "sem curadoria",
-   igual ao que vem do Google. Uma busca por sessão por região. */
-const OSM_KIND: Record<string, { kind: Place['kind']; niche: Niche; tagline: string }> = {
-  bar: { kind: 'bar', niche: 'drinks', tagline: 'Bar' }, pub: { kind: 'bar', niche: 'boteco', tagline: 'Boteco' },
-  biergarten: { kind: 'bar', niche: 'ao-ar-livre', tagline: 'Cervejaria ao ar livre' }, restaurant: { kind: 'restaurante', niche: 'gastronomia', tagline: 'Restaurante' },
-  cafe: { kind: 'restaurante', niche: 'cafe' as Niche, tagline: 'Café' }, nightclub: { kind: 'balada', niche: 'eletronica', tagline: 'Balada' },
-}
-export let osmUsed = false
-const googleUnavailable = (sku: Parameters<typeof googleBlocked>[0]) => !KEY || googleDown() || googleBlocked(sku)
-export async function discoverOSM(center: { lat: number; lng: number }, radius = RADIUS): Promise<Place[]> {
-  const ck = `osm|${center.lat.toFixed(2)},${center.lng.toFixed(2)}|${radius}`
-  if (!done.has(ck)) {
-    done.set(ck, (async () => {
-      try {
-        track('osm_call', {})
-        const q = `[out:json][timeout:10];(node(around:${Math.min(radius, 4000)},${center.lat},${center.lng})[amenity~"^(bar|pub|biergarten|restaurant|cafe|nightclub)$"][name];way(around:${Math.min(radius, 4000)},${center.lat},${center.lng})[amenity~"^(bar|pub|biergarten|nightclub)$"][name];);out center 80;`
-        // servidor principal e um espelho público (o principal às vezes fica ocupado)
-        let r: Response | null = null
-        // overpass-api.de não manda CORS quando está ocupado (erro no console): os espelhos vêm primeiro
-        for (const host of ['https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass-api.de/api/interpreter']) {
-          try { r = await fetch(host, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: AbortSignal.timeout(9000) }) } catch { r = null }
-          if (r?.ok) break
-        }
-        if (!r?.ok) { done.delete(ck); return [] }
-        const j = (await r.json()) as { elements?: { type: string; id: number; lat?: number; lon?: number; center?: { lat: number; lon: number }; tags?: Record<string, string> }[] }
-        const out: Place[] = []
-        for (const e of j.elements ?? []) {
-          const t = e.tags ?? {}
-          const k = OSM_KIND[t.amenity]
-          const lat = e.lat ?? e.center?.lat, lng = e.lon ?? e.center?.lon
-          if (!k || !t.name || lat == null || lng == null) continue
-          if (t.disused || t['disused:amenity'] || t.opening_hours === 'off') continue
-          const hood = t['addr:suburb'] || knownHoodNear(lat, lng, 3) || 'perto de você'
-          const id = `o-${e.type[0]}${e.id}`
-          const p = fromSnap([id, t.name, k.kind, hood, [k.niche], 2, [], ['amigos'], 'b', { la: lat, lo: lng }])
-          if (!p) continue
-          p.tagline = k.tagline
-          if (t.cuisine) p.description = `Cozinha: ${t.cuisine.replace(/_/g, ' ').replace(/;/g, ', ')}`
-          registerPlace(p)
-          out.push(p)
-        }
-        if (out.length) osmUsed = true
-        return out
-      } catch { done.delete(ck); return [] }
-    })())
-  }
-  return done.get(ck)!
+  return new Set(lists.flat().map((p) => p.id)).size
 }
 
 /* ---------- pedido: busca rica (1 chamada) com confirmação ao vivo ----------
@@ -187,19 +129,18 @@ export async function discoverForRequest(c: Criteria, home?: Home, text = '') {
   if (c.hood && !q.toLowerCase().includes(c.hood.toLowerCase())) q += ` ${c.hood}`
   const ck = `rich|${q}|${center.lat.toFixed(2)},${center.lng.toFixed(2)}|${radiusKm}`
   if (done.has(ck)) return (await done.get(ck)!).length
-  if (googleDown()) return (await discoverOSM(center, radiusKm * 1000)).length
-  if (richUsed() >= RICH_DAILY) {
+  if (richUsed() >= RICH_DAILY && !googleDown()) {
     // sem cota rica no aparelho: cai pra busca simples (sem confirmação)
     const lists = await Promise.all((c.niches.length ? c.niches.slice(0, 2) : (['drinks'] as Niche[])).map((x) => discover(QUERY[x] ?? 'bar', center, radiusKm * 1000)))
     return lists.flat().length
   }
   done.set(ck, (async () => {
-    try {
-      if (!(await reserve('text_ent_atm'))) { done.delete(ck); return [] }
+    type G = Parameters<typeof toPlace>[0] & { rating?: number; userRatingCount?: number; regularOpeningHours?: GHours; outdoorSeating?: boolean; servesBeer?: boolean; goodForGroups?: boolean; liveMusic?: boolean; servesCocktails?: boolean }
+    const dLa = radiusKm / 111, dLo = radiusKm / 102
+    const res = await googleJson<{ places?: G[] }>(`tr|${ck}`, 'text_ent_atm', () => {
       try { localStorage.setItem(richKey(), String(richUsed() + 1)) } catch { /* */ }
       track('google_call', { sku: 'text_ent_atm' })
-      const dLa = radiusKm / 111, dLo = radiusKm / 102
-      const r = await fetch('https://places.googleapis.com/v1/places:searchText', {
+      return fetch('https://places.googleapis.com/v1/places:searchText', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': KEY, 'X-Goog-FieldMask': RICH },
         body: JSON.stringify({
@@ -208,30 +149,27 @@ export async function discoverForRequest(c: Criteria, home?: Home, text = '') {
         }),
         signal: AbortSignal.timeout(8000),
       })
-      if (!r.ok) { done.delete(ck); refundRich(); if (r.status === 429 || r.status === 403) googleDownUntil = Date.now() + 10 * 60_000; return [] }
-      type G = Parameters<typeof toPlace>[0] & { rating?: number; userRatingCount?: number; regularOpeningHours?: GHours; outdoorSeating?: boolean; servesBeer?: boolean; goodForGroups?: boolean; liveMusic?: boolean; servesCocktails?: boolean }
-      const j = (await r.json()) as { places?: G[] }
-      const out: Place[] = []
-      for (const g of j.places ?? []) {
-        if (g.businessStatus && g.businessStatus !== 'OPERATIONAL') continue
-        const base = toPlace(g, q)
-        if (km(center, base) > radiusKm) continue // raio pedido, em linha reta
-        const periods = periodsFrom(g.regularOpeningHours)
-        const p: Place = {
-          ...base, curation: 'base', ...(periods ? { periods } : {}),
-          live: { rating: g.rating, count: g.userRatingCount, outdoor: g.outdoorSeating, beer: g.servesBeer, groups: g.goodForGroups, music: g.liveMusic, cocktails: g.servesCocktails, hours: !!periods },
-        }
-        registerPlace(p, true)
-        out.push(p)
+    }, () => !googleDown())
+    if (!res.ok) { done.delete(ck); if (res.status !== 0) refundRich(); if (res.status === 429 || res.status === 403) googleDownUntil = Date.now() + 10 * 60_000; return [] }
+    const out: Place[] = []
+    for (const g of res.data.places ?? []) {
+      if (g.businessStatus && g.businessStatus !== 'OPERATIONAL') continue
+      const base = toPlace(g, q)
+      if (km(center, base) > radiusKm) continue // raio pedido, em linha reta
+      const periods = periodsFrom(g.regularOpeningHours)
+      const p: Place = {
+        ...base, curation: 'base', ...(periods ? { periods } : {}),
+        live: { rating: g.rating, count: g.userRatingCount, outdoor: g.outdoorSeating, beer: g.servesBeer, groups: g.goodForGroups, music: g.liveMusic, cocktails: g.servesCocktails, hours: !!periods },
       }
-      return out
-    } catch { done.delete(ck); refundRich(); return [] }
+      registerPlace(p, true)
+      out.push(p)
+    }
+    return out
   })())
   let n = (await done.get(ck)!).length
   // pouca coisa no raio da referência: amplia uma vez com a busca básica (mais barata) até o dobro do raio
   if (n < 3 && c.hood) n += (await discover(`${kinds} ${c.hood}`, center, radiusKm * 2000)).length
-  // Google sem cota ou sem resultado: lugares do OpenStreetMap no mesmo raio (plano B)
-  return n > 0 || !googleUnavailable('text_ent_atm') ? n : (await discoverOSM(center, radiusKm * 2000)).length
+  return n
 }
 
 /** centro de quem usa: região do cadastro ou centro do bairro escolhido */
@@ -245,18 +183,44 @@ export function centerOf(me?: { home?: Home; hood?: string } | null) {
  *  faixa Pro, a mesma da busca básica; entra no teto mensal). Mais certeiro que o OpenStreetMap pra estação/metrô. */
 /** bias: centro da busca (região de quem pede); null = sem viés (a cidade já vem no texto) */
 export async function geocodeWhere(q: string, bias: { lat: number; lng: number } | null = { lat: -23.55, lng: -46.63 }): Promise<{ name: string; lat: number; lng: number } | null> {
-  if (!KEY || googleDown()) return null
-  try {
-    if (!(await reserve('text_pro'))) return null
-    track('google_call', { sku: 'text_pro', why: 'where' })
-    const r = await fetch('https://places.googleapis.com/v1/places:searchText', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': KEY, 'X-Goog-FieldMask': 'places.displayName,places.location' },
-      body: JSON.stringify({ textQuery: q, languageCode: 'pt-BR', regionCode: 'BR', pageSize: 1, ...(bias ? { locationBias: { circle: { center: { latitude: bias.lat, longitude: bias.lng }, radius: 50000 } } } : {}) }),
-      signal: AbortSignal.timeout(5000),
-    })
-    if (!r.ok) return null
-    const g = ((await r.json()) as { places?: { displayName?: { text: string }; location?: { latitude: number; longitude: number } }[] }).places?.[0]
-    return g?.location ? { name: g.displayName?.text ?? q, lat: g.location.latitude, lng: g.location.longitude } : null
-  } catch { return null }
+  if (!KEY) return null
+  const res = await googleJson<{ places?: { displayName?: { text: string }; location?: { latitude: number; longitude: number } }[] }>(
+    `tg|${q.toLowerCase()}|${bias ? `${bias.lat.toFixed(2)},${bias.lng.toFixed(2)}` : '-'}`, 'text_pro', () => {
+      track('google_call', { sku: 'text_pro', why: 'where' })
+      return fetch('https://places.googleapis.com/v1/places:searchText', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': KEY, 'X-Goog-FieldMask': 'places.displayName,places.location' },
+        body: JSON.stringify({ textQuery: q, languageCode: 'pt-BR', regionCode: 'BR', pageSize: 1, ...(bias ? { locationBias: { circle: { center: { latitude: bias.lat, longitude: bias.lng }, radius: 50000 } } } : {}) }),
+        signal: AbortSignal.timeout(5000),
+      })
+    }, () => !googleDown())
+  const g = res.ok ? res.data.places?.[0] : undefined
+  return g?.location ? { name: g.displayName?.text ?? q, lat: g.location.latitude, lng: g.location.longitude } : null
+}
+
+/** coordenada (GPS) → bairro e cidade pelo Google: os comércios mais perto (400 m, depois 2 km) trazem o endereço
+ *  com bairro (sublocality) e cidade. Substitui o Nominatim/OpenStreetMap. */
+export async function reverseGeo(lat: number, lng: number): Promise<{ hood?: string; city?: string } | null> {
+  if (!KEY) return null
+  type AC = { longText: string; types: string[] }
+  for (const radius of [400, 2000]) {
+    const res = await googleJson<{ places?: { addressComponents?: AC[] }[] }>(`rv|${lat.toFixed(3)},${lng.toFixed(3)}|${radius}`, 'text_pro', () => {
+      track('google_call', { sku: 'text_pro', why: 'reverse' })
+      return fetch('https://places.googleapis.com/v1/places:searchText', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': KEY, 'X-Goog-FieldMask': 'places.addressComponents' },
+        body: JSON.stringify({ textQuery: 'padaria mercado farmácia restaurante', languageCode: 'pt-BR', regionCode: 'BR', pageSize: 5, rankPreference: 'DISTANCE',
+          locationBias: { circle: { center: { latitude: lat, longitude: lng }, radius } } }),
+        signal: AbortSignal.timeout(6000),
+      })
+    }, () => !googleDown())
+    if (!res.ok) return null
+    for (const p of res.data.places ?? []) {
+      const ac = p.addressComponents ?? []
+      const hood = ac.find((c) => c.types.includes('sublocality_level_1') || c.types.includes('sublocality') || c.types.includes('neighborhood'))?.longText
+      const city = ac.find((c) => c.types.includes('administrative_area_level_2') || c.types.includes('locality'))?.longText
+      if (hood || city) return { hood, city }
+    }
+  }
+  return null
 }

@@ -238,6 +238,26 @@ resource "aws_cloudfront_distribution" "this" {
     }
   }
 
+  # fotos servidas pela API (do rolê, dos lugares e as do Google guardadas): imutáveis por URL, ficam no cache do
+  # CloudFront — a Lambda só é chamada na primeira vez de cada borda (alivia a concorrência da conta)
+  # (avatar fica de fora: a versão vai na query ?v=, que esta política não usa na chave)
+  dynamic "ordered_cache_behavior" {
+    for_each = ["/gw/media/g/*", "/gw/media/p/*"]
+    content {
+      path_pattern           = ordered_cache_behavior.value
+      target_origin_id       = "api"
+      viewer_protocol_policy = "https-only"
+      allowed_methods        = ["GET", "HEAD"]
+      cached_methods         = ["GET", "HEAD"]
+      cache_policy_id        = data.aws_cloudfront_cache_policy.optimized.id
+      compress               = false
+      function_association {
+        event_type   = "viewer-request"
+        function_arn = aws_cloudfront_function.gw.arn
+      }
+    }
+  }
+
   ordered_cache_behavior {
     path_pattern             = "/gw/*"
     target_origin_id         = "api"

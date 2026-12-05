@@ -1,8 +1,8 @@
+import { googleJson } from './gcache'
 import { track } from './track'
 import type { Niche, Occasion, OpenPeriod, Place, PlaceKind, Vibe } from './types'
 import { HOODS } from './labels'
 import { parseRequest } from '../data/ranker'
-import { reserve } from './gbudget'
 
 /* Google Places API (New) direto do navegador.
    A chave é pública por natureza (vai no bundle) e é protegida por: restrição de site (só o domínio do rolê),
@@ -165,31 +165,23 @@ export async function searchGoogle(query: string): Promise<PlacesResult> {
   const q = query.trim().slice(0, 80)
   const ck = q.toLowerCase()
   if (cache.has(ck)) return { ok: true, places: cache.get(ck)! }
-  if (searchesLeftToday() <= 0) return { ok: false, reason: 'limite_aparelho' }
-  try {
-    if (!(await reserve('text_pro'))) return { ok: false, reason: 'limite_dia' }
-    const r = await fetch(ENDPOINT, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': KEY, 'X-Goog-FieldMask': FIELDS },
-      body: JSON.stringify({
-        // outras cidades: busca em volta da região de quem usa (CEP/GPS), não mais fixo em São Paulo
-        textQuery: searchCity && !q.toLowerCase().includes(searchCity.toLowerCase()) ? `${q} ${searchCity}` : q,
-        languageCode: 'pt-BR', regionCode: 'BR', pageSize: 8,
-        locationBias: { circle: { center: searchCenter ?? SP, radius: 30000 } },
-      }),
-      signal: AbortSignal.timeout(8000),
-    })
+  const textQuery = searchCity && !q.toLowerCase().includes(searchCity.toLowerCase()) ? `${q} ${searchCity}` : q
+  const center = searchCenter ?? SP
+  const res = await googleJson<{ places?: GPlace[] }>(`tq|${textQuery.toLowerCase()}|${center.latitude.toFixed(2)},${center.longitude.toFixed(2)}`, 'text_pro', () => {
     spend()
     track('google_call', { sku: 'text_pro' })
-    if (r.status === 429) return { ok: false, reason: 'limite_dia' }
-    if (!r.ok) return { ok: false, reason: 'erro' }
-    const j = (await r.json()) as { places?: GPlace[] }
-    const places = (j.places ?? []).filter((g) => g.businessStatus !== 'CLOSED_PERMANENTLY').map((g) => toPlace(g, q))
-    cache.set(ck, places)
-    return { ok: true, places }
-  } catch {
-    return { ok: false, reason: 'erro' }
-  }
+    return fetch(ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': KEY, 'X-Goog-FieldMask': FIELDS },
+      // outras cidades: busca em volta da região de quem usa (CEP/GPS), não mais fixo em São Paulo
+      body: JSON.stringify({ textQuery, languageCode: 'pt-BR', regionCode: 'BR', pageSize: 8, locationBias: { circle: { center, radius: 30000 } } }),
+      signal: AbortSignal.timeout(8000),
+    })
+  }, () => searchesLeftToday() > 0)
+  if (!res.ok) return { ok: false, reason: res.status === 0 ? (searchesLeftToday() <= 0 ? 'limite_aparelho' : 'limite_dia') : res.status === 429 ? 'limite_dia' : 'erro' }
+  const places = (res.data.places ?? []).filter((g) => g.businessStatus !== 'CLOSED_PERMANENTLY').map((g) => toPlace(g, q))
+  cache.set(ck, places)
+  return { ok: true, places }
 }
 
 /* ---------- lugar do catálogo comunitário circulando entre aparelhos ----------

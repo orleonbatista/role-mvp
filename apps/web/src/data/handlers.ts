@@ -17,7 +17,7 @@ import * as remote from './remote'
 import { track } from '../lib/track'
 import { moderationRules } from './llmPrompt'
 import { adoptSnaps, rememberPlace, snapsFor } from './gplaces'
-import { centerOf, discoverForRequest, discoverForTaste, geocodeWhere, limits } from '../lib/gdiscover'
+import { centerOf, cleanQuery, discoverForRequest, discoverForTaste, geocodeWhere, googleDown, limits } from '../lib/gdiscover'
 import { snapOf } from '../lib/places'
 import { curationState } from '../lib/curation'
 
@@ -72,9 +72,9 @@ async function resolveWhere(c: Criteria) {
   const bias = c.city ? null : home ? { lat: home.lat, lng: home.lng } : { lat: -23.55, lng: -46.63 }
   const key = query.toLowerCase()
   if (!whereCache.has(key)) {
-    // Google primeiro (acerta estação/metrô); sem Google ou sem resultado, OpenStreetMap pelo servidor
+    // só Google (com cache de 10 dias no aparelho); sem Google, o pedido segue sem a referência
     const g0 = await Promise.race([
-      geocodeWhere(query, bias).then((x) => x ?? remote.geoSearch(city || gz ? query : `${q}, São Paulo`, bias)).catch(() => null),
+      geocodeWhere(city || gz ? query : `${q}, São Paulo`, bias).catch(() => null),
       delay(6000).then(() => null),
     ])
     // nome da região: o nosso pra bairro da lista; fora da capital leva a cidade ("Centro · Curitiba"), pra não
@@ -134,7 +134,7 @@ function tallyOf(votes: Vote[], ids: string[]): VoteTally[] {
 
 /* ---------- curadoria em camadas ----------
    1º o que a comunidade curou (com encaixe bom); se não fecha 3, completa com o melhor que houver — inclusive
-   lugares reais da base (OSM) "sem curadoria", que a tela marca e usa pra convidar a comunidade a curar. */
+   lugares reais da base (Google) "sem curadoria", que a tela marca e usa pra convidar a comunidade a curar. */
 const CURATED_OK = 55
 const live = (p: Place) => !(p.eventDate && isPast({ date: p.eventDate }))
 function rankLayered(c: Criteria, profile: Profile | null | undefined, exclude = new Set<string>(), n = 3) {
@@ -142,7 +142,7 @@ function rankLayered(c: Criteria, profile: Profile | null | undefined, exclude =
   // o que um curador marcou como piorou/fechou não é recomendado
   const fresh = (p: Place) => isCurated(p) && curationState(p) !== 'vencida'
   const ok = (p: Place) => !p.curationOff && !exclude.has(p.id)
-  // "só curados": nada do Google/OSM, só o que a comunidade aprovou (inclusive curadoria vencida, no fim da fila)
+  // "só curados": nada do Google, só o que a comunidade aprovou (inclusive curadoria vencida, no fim da fila)
   if (c.onlyCurated) return rank(places.filter((p) => isCurated(p) && ok(p)), c, profile).filter((r) => r.score > -20).sort((a, b) => b.score - a.score).slice(0, n)
   const cur = rank(places.filter((p) => fresh(p) && live(p) && ok(p)), c, profile)
   const good = cur.filter((r) => r.match >= CURATED_OK)
@@ -151,6 +151,8 @@ function rankLayered(c: Criteria, profile: Profile | null | undefined, exclude =
   const all = [...good, ...[...cur.filter((r) => r.match < CURATED_OK), ...base].sort((a, b) => b.score - a.score)]
   // fora da região pedida (> 7 km) só completa a lista se não houver o bastante perto, e aí do mais perto pro mais longe
   const near = all.filter((r) => r.score > -20)
+  // raio pedido a partir de quem pede ("perto de mim"): só o que está dentro, mesmo que venha menos (ou nada)
+  if (c.maxKm && !c.hood && profile?.home) return near.slice(0, n)
   if (near.length >= n || !c.hood) return (near.length ? near : all).slice(0, n)
   const at = hoodCoord(c.hood)
   const dist = (r: Ranked) => (at ? kmBetween({ lat: at[0], lng: at[1] }, r.place) ?? 99 : 99)
@@ -319,7 +321,7 @@ export const handlers = [
     const base = rank(places.filter((p) => p.curation === 'base' && (near(p) ?? 99) <= 5 && p.niches.some((n) => taste.has(n))), c, profile)
     const all = [...curated.map((r) => ({ r, s: r.score + 1 - (near(r.place) ?? 4) * 0.7 })), ...base.map((r) => ({ r, s: r.score - (near(r.place) ?? 5) * 0.7 }))]
     let out = all.sort((a, b) => b.s - a.s).map((x) => x.r).slice(0, 10)
-    // pouca coisa do seu estilo no raio (ex.: Google sem cota e só o OpenStreetMap respondeu): completa com
+    // pouca coisa do seu estilo no raio (ex.: Google sem cota): completa com
     // outros lugares a até 5 km, do mais perto, depois dos que combinam
     if (out.length < 6) {
       const have = new Set(out.map((r) => r.place.id))
@@ -520,7 +522,9 @@ export const handlers = [
     const picked = await curateWithLLM(tmp, top, profile)
     if (picked) top = [...picked, ...top.filter((r) => !picked.some((p) => p.place.id === r.place.id))]
     track('quick_search', { n: top.length, niches: criteria.niches })
-    return HttpResponse.json({ criteria, results: top.slice(0, 8).map((r) => ({ ...r, aiNote: r.aiNote ?? aiNotes.get(tmp.id)?.get(r.place.id) })) })
+    // sem Google (limite do dia ou fora): a tela avisa que só olhou os curados, em vez de fingir que achou o pedido
+    const degraded = !criteria.onlyCurated && (googleDown() || limits.basic)
+    return HttpResponse.json({ criteria, degraded, term: cleanQuery(body.text).slice(0, 40), results: top.slice(0, 8).map((r) => ({ ...r, aiNote: r.aiNote ?? aiNotes.get(tmp.id)?.get(r.place.id) })) })
   }),
 
   http.post('/api/requests', async ({ request }) => {

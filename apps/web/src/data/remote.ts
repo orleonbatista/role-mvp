@@ -430,8 +430,8 @@ export const pushPlaceStatus = (id: string, status: 'ok' | 'recusado') =>
 
 /* ---------- região (CEP/GPS → bairro) ---------- */
 export interface GeoOut { lat: number; lng: number; label: string; city?: string }
-export const geoCep = (cep: string) => call<GeoOut>('GET', `/api/geo/cep/${cep}`, undefined, { timeout: 15000 })
-export const geoRev = (lat: number, lng: number) => call<GeoOut>('GET', `/api/geo/rev?lat=${lat}&lng=${lng}`, undefined, { timeout: 12000 })
+/** CEP → endereço dos Correios (sem coordenada: o app pega no Google) */
+export const geoCep = (cep: string) => call<{ street: string; hood: string; city: string; uf: string }>('GET', `/api/geo/cep/${cep}`, undefined, { timeout: 15000 })
 
 /* ---------- pessoas: perfil, avaliações, turmas (LGPD: perfil só com consentimento) ---------- */
 export const pushMe = (p: Profile) => (p.consentAt ? call<{ ok: boolean; handle?: string }>('POST', '/api/me', { consentAt: p.consentAt, profile: { name: p.name, handle: p.handle, hue: p.hue, hood: p.hood, niches: p.niches, vibes: p.vibes, home: p.home } }) : Promise.resolve(null))
@@ -604,5 +604,6 @@ export const joinGroup = (gid: string) => call('POST', `/api/groups/${gid}/join`
 export type GoogleSku = 'text_pro' | 'text_ent_atm' | 'details_ent_atm' | 'photo' | 'static'
 export const reserveGoogle = (sku: GoogleSku, n = 1) => call<{ ok: boolean; used: number; cap: number }>('POST', '/api/google/reserve', { sku, n }, { timeout: 3000 })
 export const googleUsage = () => call<{ month: string; skus: Record<string, { used: number; cap: number; free: number }> }>('GET', '/api/google/usage')
-/** lugar de referência em texto ("estação Brás") → coordenada (Nominatim, Grande SP) */
-export const geoSearch = (q: string, near?: { lat: number; lng: number } | null) => call<{ name: string; lat: number; lng: number }>('GET', `/api/geo/search?q=${encodeURIComponent(q)}${near ? `&near=${near.lat.toFixed(2)},${near.lng.toFixed(2)}` : ''}`, undefined, { timeout: 5000 })
+/** foto do Google guardada no servidor (30 dias, compartilhada): endereço relativo à API ou null */
+export const gphotoLookup = async (name: string) => (await call<{ url: string }>('GET', `/api/gphoto?n=${encodeURIComponent(name)}`, undefined, { timeout: 3000 }))?.url ?? null
+export const gphotoStore = async (name: string, uri: string) => (await call<{ url: string }>('POST', '/api/gphoto', { name, uri }, { timeout: 12000 }))?.url ?? null

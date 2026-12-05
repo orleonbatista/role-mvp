@@ -34,7 +34,7 @@ export function Results() {
   const { data: me } = useProfile()
   const del = useDeleteRequest()
   const [introDone, setIntroDone] = useState(false)
-  // lacuna de curadoria: recomendação veio da base (OSM) ou o melhor curado encaixa mal → IA convida a comunidade
+  // lacuna de curadoria: recomendação veio da base do Google ou o melhor curado encaixa mal → IA convida a comunidade
   const recs = data?.recommendations ?? []
   const curatedGood = recs.some((r) => r.place.curation !== 'base' && r.match >= 55)
   const gap = !!data && recs.some((r) => r.place.curation === 'base')
