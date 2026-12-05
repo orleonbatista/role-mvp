@@ -19,8 +19,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -43,8 +43,8 @@ jobs:
       # SPA: qualquer rota desconhecida (ex.: /r/abc) cai no app
       - run: cp dist/index.html dist/404.html
         working-directory: apps/web
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: apps/web/dist
 
@@ -56,7 +56,7 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
 
   # o mesmo app no CloudFront da AWS (raiz "/", API na mesma origem em /gw). Se o ambiente estiver destruído, pula.
   aws:
@@ -64,8 +64,8 @@ jobs:
     env:
       AWS_REGION: us-east-2
     steps:
-      - uses: actions/checkout@v4
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: actions/checkout@v7
+      - uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: arn:aws:iam::160767497099:role/role-deploy
           role-session-name: web-${{ github.run_id }}
@@ -79,7 +79,7 @@ jobs:
       - if: steps.env.outputs.bucket == ''
         run: echo "ambiente da AWS fora do ar; nada a publicar"
       - if: steps.env.outputs.bucket != ''
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
