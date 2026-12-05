@@ -104,7 +104,31 @@ const TAG_GUARD: Record<Tag, RegExp> = {
 export interface LLMRaw { local?: { valor: string; trecho: string; cidade?: string }; ocasiao?: { valor: string; trecho: string }; pessoas?: { valor: number; trecho: string }; orcamento?: { valor: number; trecho: string }; itens?: { valor: string; trecho: string }[] }
 
 /** pergunta ao LLM disponível (dev direto ou gateway); null se não houver nenhum */
-export async function askLLM(text: string, signal?: AbortSignal): Promise<{ raw: LLMRaw; model: string; via: string } | null> {
+/* mesma frase, mesma resposta: a prévia do local (enquanto a pessoa digita) e o pedido enviado usam uma chamada só */
+const askCache = new Map<string, Promise<{ raw: LLMRaw; model: string; via: string } | null>>()
+export function askLLM(text: string, signal?: AbortSignal): Promise<{ raw: LLMRaw; model: string; via: string } | null> {
+  const key = text.trim().toLowerCase()
+  const hit = askCache.get(key)
+  if (hit) return hit
+  const p = askLLMRaw(text, signal)
+  askCache.set(key, p)
+  p.then((r) => { if (!r) askCache.delete(key) }, () => askCache.delete(key))
+  if (askCache.size > 30) askCache.delete(askCache.keys().next().value!)
+  return p
+}
+
+/** local entendido pela IA pra mostrar na etiqueta enquanto a pessoa digita ("Copacabana · Rio de Janeiro") */
+export async function previewLocal(text: string): Promise<string | null> {
+  try {
+    const r = await askLLM(text)
+    const loc = String(r?.raw.local?.valor ?? '').trim()
+    if (loc.length < 3 || !grounded(text, r?.raw.local?.trecho) || /\b(mim|casa|aqui|daqui)\b/i.test(loc)) return null
+    const city = String(r?.raw.local?.cidade ?? '').split(',')[0].trim()
+    return city && !/^s[aã]o paulo$/i.test(city) && norm(city) !== norm(loc) ? `${loc} · ${city}` : loc
+  } catch { return null }
+}
+
+async function askLLMRaw(text: string, signal?: AbortSignal): Promise<{ raw: LLMRaw; model: string; via: string } | null> {
   if (DEV_URL) {
     const res = await fetch(`${DEV_URL}/api/chat`, { method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ollamaBody(DEV_MODEL!, text)) })
     if (!res.ok) throw new Error(`ollama ${res.status}`)
@@ -256,4 +280,15 @@ export async function placeSummaryLLM(input: { placeId: string; name: string; ki
   } finally {
     clearTimeout(timer)
   }
+}
+
+/** link do TikTok → vídeo + lugar citado na legenda (a IA lê a legenda; null se o link não for de vídeo do TikTok) */
+export interface LinkPlace { videoId: string; url: string; author: string; nome: string; bairro: string; cidade: string }
+export async function linkPlaceLLM(url: string): Promise<LinkPlace | null> {
+  const c = await gatewayConfig()
+  if (!c?.enabled || !c.url) return null
+  try {
+    const res = await fetch(`${c.url}/linkplace`, { method: 'POST', signal: AbortSignal.timeout(20000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) })
+    return res.ok ? await res.json() : null
+  } catch { return null }
 }

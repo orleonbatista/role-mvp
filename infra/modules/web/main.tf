@@ -1,7 +1,7 @@
 # Borda: uma distribuição CloudFront na frente de tudo.
 #   /            -> S3 do site (PWA + votante sem app), OAC
 #   /api/*       -> Function URL da API (cabeçalho secreto x-origin-verify)
-#   /gw/{extract,ask,pick,summary,health} -> Lambda de IA (fora da VPC, concorrência própria)
+#   /gw/{extract,ask,pick,summary,linkplace,health} -> Lambda de IA (fora da VPC, concorrência própria)
 #   /gw/*        -> mesma API, sem o prefixo: é a "URL do gateway" do app (config/llm.json), com /extract, /ask,
 #                   /summary, /media, /ics e /api/* — o mesmo contrato do backend que rodava no PC
 #   /ai/*        -> Function URL da IA (idem)
@@ -191,7 +191,7 @@ resource "aws_cloudfront_distribution" "this" {
   # IA na Lambda própria (fora da VPC): rotas lentas não disputam vaga com a API de dados.
   # Vêm antes de /gw/* (o CloudFront usa o primeiro padrão que casa).
   dynamic "ordered_cache_behavior" {
-    for_each = ["/gw/extract", "/gw/ask", "/gw/pick", "/gw/summary", "/gw/health"]
+    for_each = ["/gw/extract", "/gw/ask", "/gw/pick", "/gw/summary", "/gw/linkplace", "/gw/health"]
     content {
       path_pattern             = ordered_cache_behavior.value
       target_origin_id         = "ai"

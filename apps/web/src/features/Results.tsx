@@ -1,3 +1,4 @@
+import { MoreShare } from '../ui/MoreShare'
 import { ReportButton } from './Report'
 import { venuesActive } from '../data/remote'
 import { DeadlinePicker } from './GroupPanel'
@@ -372,6 +373,7 @@ function ShareSheet({ open, onClose, data, link, onStory, onStorySugira }: { ope
         >
           <Send size={16} /> Enviar no WhatsApp
         </a>
+        <MoreShare text={text} url={url} context="results" />
         <div className="grid grid-cols-2 gap-2">
           {canShare ? (
             <Button size="lg" variant="soft" icon={<Share2 size={16} />} onClick={nativeShare}>Compartilhar</Button>

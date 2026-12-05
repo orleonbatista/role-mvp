@@ -6,6 +6,7 @@ import { Avatar, Button, EmptyState, Page, Skeleton, TopBar, cx } from '../ui/pr
 import { useToast } from '../ui/Toast'
 import { celebrate } from '../ui/Celebrate'
 import { StorySheet } from './StorySheet'
+import { MoreShare } from '../ui/MoreShare'
 import { useProfile } from '../lib/api'
 import { track } from '../lib/track'
 import { partyUrl, shareLink } from '../lib/share'
@@ -139,6 +140,7 @@ export function PartyPage() {
         {maybe.length > 0 && <GuestGroup title="Talvez" list={maybe} mine={p.mine} onRemove={async (k) => { const r = await removeGuest(id, k); if (r) qc.setQueryData(['party', id], r) }} />}
         {p.mine && nope.length > 0 && <GuestGroup title="Não vão" list={nope} mine onRemove={async (k) => { const r = await removeGuest(id, k); if (r) qc.setQueryData(['party', id], r) }} />}
 
+        <MoreShare text={`${p.title}${p.when ? ` · ${p.when}` : ''}: confirma presença aqui 👇`} url={partyUrl(p.id)} context="party" className="mt-6 flex items-center justify-center gap-2" />
         {!me?.onboarded && !p.mine && <p className="mt-8 text-center text-[13px] text-mute">Organiza rolê também? <Link to="/" className="text-accent">Conheça o rolê.</Link></p>}
       </div>
       <StorySheet open={!!art} onClose={() => setArt(null)} card={art} link={partyUrl(p.id)} context="party_art" />

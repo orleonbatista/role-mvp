@@ -3,7 +3,7 @@ import { motion } from 'motion/react'
 import { useEffect, useState } from 'react'
 import { Cpu, Database, Download, MessageSquareHeart, Store } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { pushTest, actClaim, adminClaims, adminUsers, openReports, resolveReport, checkAdmin, getAdminKey, setAdminKey, setUserRole } from '../data/remote'
+import { googleUsage, pushTest, actClaim, adminClaims, adminUsers, openReports, resolveReport, checkAdmin, getAdminKey, setAdminKey, setUserRole } from '../data/remote'
 import { useToast } from '../ui/Toast'
 import { cx } from '../ui/primitives'
 import { getLLMOverride, llmStatus, setLLMOverride } from '../data/llm'
@@ -200,6 +200,7 @@ export function TestesPage() {
       {canGlobal && <ClaimsCard />}
       {canGlobal && global?.funnel && <FunnelCard f={global.funnel} />}
       {canGlobal && global?.apis && <ApisCard apis={global.apis} />}
+      <GoogleCostCard />
       <BackendCard />
       <LLMCard />
       <DemoCard />
@@ -446,7 +447,7 @@ function FunnelCard({ f }: { f: { people: { label: string; n: number }[]; reques
 function ReportsCard() {
   const qc = useQueryClient()
   const q = useQuery({ queryKey: ['reports'], queryFn: openReports, staleTime: 15_000 })
-  const KIND = { review: 'avaliação', message: 'recado', suggestion: 'sugestão', photo: 'foto', placephoto: 'foto do lugar', chat: 'chat' } as const
+  const KIND = { review: 'avaliação', message: 'recado', suggestion: 'sugestão', photo: 'foto', placephoto: 'foto do lugar', chat: 'chat', video: 'vídeo' } as const
   return (
     <section className="mt-7">
       <SectionTitle aside={<span className="text-xs text-faint">{q.data?.length ?? 0} abertas</span>}>Denúncias</SectionTitle>
@@ -509,6 +510,40 @@ function PushTestCard() {
         setOut(!r ? 'Sem conexão com o servidor.' : !r.subs ? 'Nenhum aparelho seu com avisos ativos: ative em uma votação ("Ativar avisos").' : `${r.subs} aparelho(s): ${r.results.join(', ')}`)
       }}>Testar aviso</button>
       {out && <p className="mt-2 text-[12px] text-ink/80">{out}</p>}
+    </section>
+  )
+}
+
+const SKU_LABEL: Record<string, string> = { text_pro: 'Busca de lugares (Text Search Pro)', text_ent_atm: 'Busca com detalhes (Enterprise + Atmosphere)', details_ent_atm: 'Ficha ao vivo (Place Details)', photo: 'Fotos (Place Photos)', static: 'Mapa estático (Static Maps)' }
+
+/** Uso do Google no mês contra a franquia grátis. O servidor recusa acima de 90% da franquia (teto duro):
+ *  enquanto isso valer, o custo do mês é R$ 0. */
+function GoogleCostCard() {
+  const q = useQuery({ queryKey: ['google-usage'], queryFn: googleUsage, refetchInterval: 60_000 })
+  const u = q.data
+  if (!u) return null
+  const rows = Object.entries(u.skus)
+  const worst = Math.max(...rows.map(([, x]) => (x.cap ? x.used / x.cap : 0)))
+  return (
+    <section className="mt-7">
+      <SectionTitle>Google no mês ({u.month})</SectionTitle>
+      <div className="mx-5 rounded-[20px] border border-line p-4">
+        <p className="text-[13px] text-mute">Custo estimado: <b className={cx('font-medium', worst >= 1 ? 'text-red-400' : 'text-accent')}>R$ 0</b>. O servidor para de chamar cada serviço em 90% da franquia grátis, então a conta não passa da cota.</p>
+        <div className="mt-3 grid gap-3">
+          {rows.map(([sku, x]) => {
+            const pct = x.cap ? Math.min(100, Math.round((x.used / x.cap) * 100)) : 0
+            return (
+              <div key={sku}>
+                <div className="flex items-baseline justify-between gap-2 text-[13px]"><span className="min-w-0 truncate">{SKU_LABEL[sku] ?? sku}</span><span className="shrink-0 tabular-nums text-mute">{x.used.toLocaleString('pt-BR')} / {x.cap.toLocaleString('pt-BR')}</span></div>
+                <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-white/[0.06]" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={SKU_LABEL[sku] ?? sku}>
+                  <div className={cx('h-full rounded-full', pct >= 90 ? 'bg-red-400' : pct >= 70 ? 'bg-amber-400' : 'bg-accent')} style={{ width: `${pct}%` }} />
+                </div>
+                <p className="mt-0.5 text-[11px] text-faint">franquia grátis {x.free.toLocaleString('pt-BR')}/mês · teto {x.cap.toLocaleString('pt-BR')}</p>
+              </div>
+            )
+          })}
+        </div>
+      </div>
     </section>
   )
 }

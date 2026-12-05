@@ -1,3 +1,4 @@
+import { PlaceVideos } from './PlaceVideos'
 import { Navigation as NavIcon } from 'lucide-react'
 import { OpenInSheet } from './OpenIn'
 import { PlaceSummaryCard } from './PlaceSummary'
@@ -235,6 +236,7 @@ export function PlacePage() {
           <Lightbox items={light?.items ?? []} start={light ? light.at : null} onClose={() => setLight(null)} />
           {place.kind !== 'evento' && !community.isLoading && <PlaceSummaryCard place={place} live={live.data} communityCount={cr?.count ?? 0} />}
           {place.kind !== 'evento' && <VenueSection place={place} />}
+          {place.kind !== 'evento' && <PlaceVideos placeId={place.id} />}
 
           <h2 className="mb-3 mt-9 text-[13px] uppercase tracking-[0.14em] text-mute">Quem foi</h2>
           <div className="grid gap-2.5">

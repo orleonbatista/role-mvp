@@ -144,6 +144,28 @@ export function moderateBody(model: string, name: string, comment: string) {
   }
 }
 
+/* ---------- moderação de recado, chat, avaliação e sugestão denunciados ---------- */
+export const MODERATE_TEXT_SYSTEM = `Você revisa um texto que alguém denunciou no app rolê (recado de votação, chat de turma,
+avaliação de lugar ou comentário). Responda JSON {"ok": boolean, "motivo": string}.
+ok=false SOMENTE se houver: ofensa pessoal, ameaça ou discurso de ódio; assédio ou conteúdo sexual; propaganda/spam
+(pede contato, link, telefone, cupom, pix); dado pessoal de outra pessoa (telefone, endereço).
+Conversa normal, gíria, palavrão sem alvo, crítica a um lugar ("comida ruim, atendimento péssimo") são ok=true.
+"motivo": até 8 palavras, em português, vazio se ok=true.`
+
+export function moderateTextBody(model: string, kind: string, text: string) {
+  return {
+    model,
+    stream: false,
+    keep_alive: '30m',
+    format: MODERATE_SCHEMA,
+    options: { temperature: 0, num_predict: 60 },
+    messages: [
+      { role: 'system', content: MODERATE_TEXT_SYSTEM },
+      { role: 'user', content: `Tipo: ${kind}\nTexto: "${text.slice(0, 400)}"` },
+    ],
+  }
+}
+
 /** regras que valem com ou sem LLM (PC desligado): sinais claros de spam/propaganda */
 export function moderationRules(name: string, comment: string): string | null {
   const t = `${name} ${comment}`.toLowerCase()
@@ -247,6 +269,33 @@ export function summaryBody(model: string, facts: unknown) {
     messages: [
       { role: 'system', content: SUMMARY_SYSTEM },
       { role: 'user', content: JSON.stringify(facts).slice(0, 9000) },
+    ],
+  }
+}
+
+/* ---------- link de vídeo (TikTok) → lugar citado ---------- */
+export const LINKPLACE_SYSTEM = `Você lê a legenda de um vídeo curto (TikTok) sobre rolê e diz qual lugar (bar, restaurante, balada, café,
+evento) ele mostra. Responda JSON {"nome": string, "bairro": string, "cidade": string}.
+- "nome": o nome do estabelecimento como aparece na legenda (sem @, sem hashtag; "@barbrahma" → "Bar Brahma"). Vazio se a legenda não citar um lugar.
+- "bairro" e "cidade": só se a legenda disser (ou o @ do lugar deixar claro). Vazio se não.
+Nunca invente um lugar que não está na legenda.`
+
+export const LINKPLACE_SCHEMA = {
+  type: 'object',
+  properties: { nome: { type: 'string' }, bairro: { type: 'string' }, cidade: { type: 'string' } },
+  required: ['nome', 'bairro', 'cidade'],
+}
+
+export function linkPlaceBody(model: string, caption: string, author: string) {
+  return {
+    model,
+    stream: false,
+    keep_alive: '30m',
+    format: LINKPLACE_SCHEMA,
+    options: { temperature: 0, num_predict: 80 },
+    messages: [
+      { role: 'system', content: LINKPLACE_SYSTEM },
+      { role: 'user', content: `Perfil: @${author.slice(0, 40)}\nLegenda: "${caption.slice(0, 600)}"` },
     ],
   }
 }

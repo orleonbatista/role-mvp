@@ -8,6 +8,7 @@ import { ease, pop } from '../ui/motion'
 import { OCCASIONS, VIBES, nicheLabel, occasionLabel, vibeLabel } from '../lib/labels'
 import { track } from '../lib/track'
 import { isVague, parseRequest } from '../data/ranker'
+import { previewLocal } from '../data/llm'
 import { parseText, useCreateRequest, useDeleteRequest } from '../lib/api'
 import { turmaName, useTurmas } from './Turmas'
 import { CheersMugs } from '../ui/Celebrate'
@@ -59,6 +60,17 @@ export function NewRequest() {
   }, [text])
 
   useEffect(() => { setTimeout(() => ta.current?.focus(), 450) }, [])
+  // prévia do local pela IA: só quando o texto cita um lugar e a pessoa parou de digitar (a chamada fica em cache
+  // e o envio do pedido reaproveita)
+  const [aiLocal, setAiLocal] = useState<string | null>(null)
+  useEffect(() => {
+    setAiLocal(null)
+    const t = text.trim()
+    if (t.length < 12 || !/\b(no|na|em|perto|pertinho|proxim|próxim|bairro|centro|zona|lado|regi[aã]o|esta[cç][aã]o|metr[oô])\b/i.test(t)) return
+    let alive = true
+    const h = setTimeout(() => { void previewLocal(t).then((l) => { if (alive) setAiLocal(l) }) }, 1400)
+    return () => { alive = false; clearTimeout(h) }
+  }, [text])
 
   const occ = occasion ?? parsed?.occasion
   const size = group ?? parsed?.groupSize ?? 4
@@ -66,7 +78,9 @@ export function NewRequest() {
   const detected: { key: string; icon: React.ReactNode; label: string }[] = []
   if (occ) detected.push({ key: 'o', icon: <Sparkles size={12} />, label: occasionLabel(occ) })
   if (parsed && (parsed.groupSize > 2 || group)) detected.push({ key: 'g', icon: <Users size={12} />, label: `${size} pessoas` })
-  if (parsed?.hood) detected.push({ key: 'h', icon: <MapPin size={12} />, label: parsed.hood })
+  // local: o que a IA entendeu (qualquer cidade) vale mais que as regras (bairros de SP)
+  if (aiLocal) detected.push({ key: 'h', icon: <MapPin size={12} />, label: aiLocal })
+  else if (parsed?.hood) detected.push({ key: 'h', icon: <MapPin size={12} />, label: parsed.hood })
   // referência fora dos bairros ("metrô Tatuapé"): mostra como a pessoa escreveu, com acento
   else if (parsed?.where) detected.push({ key: 'h', icon: <MapPin size={12} />, label: spanOf(text, parsed.where) })
   if (parsed?.when) detected.push({ key: 'w', icon: <Clock size={12} />, label: parsed.when.label })

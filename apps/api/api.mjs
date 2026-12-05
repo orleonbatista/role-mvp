@@ -128,6 +128,8 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS lists (id TEXT PRIMARY KEY, device TEXT NOT NULL, title TEXT NOT NULL, places TEXT NOT NULL DEFAULT '[]', public INTEGER NOT NULL DEFAULT 1, at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS group_messages (id TEXT PRIMARY KEY, group_id TEXT NOT NULL, device TEXT NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL);
   CREATE INDEX IF NOT EXISTS ix_gmsg ON group_messages(group_id, at);
+  CREATE TABLE IF NOT EXISTS place_videos (id TEXT PRIMARY KEY, place_id TEXT NOT NULL, video_id TEXT NOT NULL, url TEXT NOT NULL, device TEXT NOT NULL, at INTEGER NOT NULL, UNIQUE (place_id, device), UNIQUE (place_id, video_id));
+  CREATE TABLE IF NOT EXISTS hidden (kind TEXT NOT NULL, target_id TEXT NOT NULL, why TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (kind, target_id));
   CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY, kind TEXT NOT NULL, target_id TEXT NOT NULL, device TEXT NOT NULL, reason TEXT NOT NULL, at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'aberta', UNIQUE (kind, target_id, device));
 `)
 if (!db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name = 'handle'").get()) db.exec('ALTER TABLE users ADD COLUMN handle TEXT')
@@ -143,6 +145,8 @@ if (!db.prepare("SELECT 1 FROM pragma_table_info('groups') WHERE name = 'visibil
 // admins da turma (o dono é sempre admin) e link de convite da turma (sem precisar de votação)
 if (!db.prepare("SELECT 1 FROM pragma_table_info('group_members') WHERE name = 'role'").get()) db.exec('ALTER TABLE group_members ADD COLUMN role TEXT')
 if (!db.prepare("SELECT 1 FROM pragma_table_info('groups') WHERE name = 'invite'").get()) db.exec('ALTER TABLE groups ADD COLUMN invite TEXT')
+// grupo do WhatsApp e trilha (playlist do Spotify) da turma: links que o admin cola
+if (!db.prepare("SELECT 1 FROM pragma_table_info('groups') WHERE name = 'links'").get()) db.exec('ALTER TABLE groups ADD COLUMN links TEXT')
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS ix_groups_invite ON groups(invite) WHERE invite IS NOT NULL')
 // avaliação detalhada: nota por item (1–5) e extras (voltaria? com quem foi)
 if (!db.prepare("SELECT 1 FROM pragma_table_info('reviews') WHERE name = 'aspects'").get()) db.exec('ALTER TABLE reviews ADD COLUMN aspects TEXT')
@@ -156,6 +160,8 @@ if (!db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name = 'google_s
   db.exec('ALTER TABLE users ADD COLUMN google_sub TEXT'); db.exec('ALTER TABLE users ADD COLUMN email TEXT')
 }
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS ux_users_google ON users(google_sub)')
+// denúncias antigas (antes da tabela hidden): o que já tinha 3 continua oculto
+db.prepare("INSERT OR IGNORE INTO hidden (kind, target_id, why, at) SELECT kind, target_id, 'denúncias', MAX(at) FROM reports WHERE status = 'aberta' GROUP BY kind, target_id HAVING COUNT(*) >= 3").run()
 
 /* ---------- validação ---------- */
 const RE = {
@@ -252,7 +258,7 @@ const q = {
   votes: db.prepare('SELECT device, kind, value, voter, at FROM votes WHERE request_id = ? ORDER BY at'),
   vote: db.prepare(`INSERT INTO votes (request_id, device, kind, value, voter, at) VALUES (?, ?, ?, ?, ?, ?)
     ON CONFLICT (request_id, device, kind) DO UPDATE SET value = excluded.value, voter = excluded.voter, at = excluded.at`),
-  sugs: db.prepare('SELECT id, place_id AS placeId, by_name AS byName, comment, hue, device, at, place FROM suggestions WHERE request_id = ? ORDER BY at'),
+  sugs: db.prepare("SELECT id, place_id AS placeId, by_name AS byName, comment, hue, device, at, place FROM suggestions WHERE request_id = ? AND id NOT IN (SELECT target_id FROM hidden WHERE kind = 'suggestion') ORDER BY at"),
   sug: db.prepare('INSERT OR IGNORE INTO suggestions (id, request_id, place_id, by_name, comment, hue, device, at, place) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'),
   insSub: db.prepare('INSERT OR IGNORE INTO submissions (id, data, device, at) VALUES (?, ?, ?, ?)'),
   subs: db.prepare('SELECT * FROM submissions ORDER BY at DESC LIMIT 200'),
@@ -291,7 +297,7 @@ function requestState(id, viewer) {
     votes: hide(q.votes.all(id)),
     slots: hide(db.prepare('SELECT device, slot, voter, at FROM slots WHERE request_id = ? ORDER BY at').all(id)),
     rsvps: hide(db.prepare('SELECT device, status, voter, at FROM rsvps WHERE request_id = ? ORDER BY at').all(id)),
-    messages: db.prepare("SELECT id, device, voter, text, at FROM messages WHERE request_id = ? AND id NOT IN (SELECT target_id FROM reports WHERE kind = 'message' GROUP BY target_id HAVING COUNT(*) >= 3) ORDER BY at DESC LIMIT 30").all(id).reverse().map((x) => ({ ...x, device: pseudo(x.device) })),
+    messages: db.prepare("SELECT id, device, voter, text, at FROM messages WHERE request_id = ? AND id NOT IN (SELECT target_id FROM hidden WHERE kind = 'message') ORDER BY at DESC LIMIT 30").all(id).reverse().map((x) => ({ ...x, device: pseudo(x.device) })),
     closesAt: r.closes_at ?? null,
     // quem está na votação (só quem tem perfil), com reputação: base pra adicionar como amigo
     participants: participantsOf(id).filter((d) => !viewer || !isBlocked(viewer, d)).map((d) => {
@@ -301,7 +307,7 @@ function requestState(id, viewer) {
       const rep = reputationOf(d)
       return { pid: pseudo(d), handle: handleOf(d), photo: avatarVersion(d), name: p.name ?? 'Alguém', hue: p.hue ?? 200, level: rep.level, points: rep.points, me: d === viewer, author: d === r.author_device }
     }).filter(Boolean),
-    photos: db.prepare("SELECT id, device, voter, at FROM photos WHERE request_id = ? AND id NOT IN (SELECT target_id FROM reports WHERE kind = 'photo' GROUP BY target_id HAVING COUNT(*) >= 3) ORDER BY at").all(id).map((x) => ({ ...x, device: pseudo(x.device) })),
+    photos: db.prepare("SELECT id, device, voter, at FROM photos WHERE request_id = ? AND id NOT IN (SELECT target_id FROM hidden WHERE kind = 'photo') ORDER BY at").all(id).map((x) => ({ ...x, device: pseudo(x.device) })),
     suggestions: q.sugs.all(id).map((x) => ({ ...x, device: pseudo(x.device), place: x.place ? parse(x.place) : undefined })),
   }
 }
@@ -519,6 +525,8 @@ function groupAdmin(g, device) {
 function groupView(g, device) {
   return {
     id: g.id, name: g.name, mine: g.owner_device === device, admin: groupAdmin(g, device), updatedAt: g.updated_at, visibility: g.visibility ?? 'privada',
+    // links só pra quem é da turma (o grupo do WhatsApp não pode vazar)
+    links: qp.member.get(g.id, device) ? (parse(g.links ?? 'null') ?? {}) : {},
     members: db.prepare('SELECT device, name, hue, role FROM group_members WHERE group_id = ? ORDER BY joined_at').all(g.id).map((m) => ({ name: m.name, hue: m.hue, me: m.device === device, pid: pseudo(m.device), handle: handleOf(m.device), photo: avatarVersion(m.device), level: reputationOf(m.device).level, owner: m.device === g.owner_device, admin: m.device === g.owner_device || m.role === 'admin' })),
     requests: qp.groupRequests.all(g.id).map((r) => ({ id: r.id, text: parse(r.data)?.text ?? '', createdAt: r.created_at, decided: !!r.decided_place, mine: r.author_device === device })),
   }
@@ -737,7 +745,7 @@ export function similarExamples(text, k = 3) {
 }
 
 /* ---------- avisos (o server.mjs pluga o envio em hooks.notify) ---------- */
-export const hooks = { notify: null, scorePhoto: null }
+export const hooks = { notify: null, scorePhoto: null, moderateText: null }
 export const pushSubsOf = (devices) => devices.length ? db.prepare(`SELECT endpoint, p256dh, auth, device FROM push_subs WHERE device IN (${devices.map(() => '?').join(',')})`).all(...devices).map((r) => ({ endpoint: r.endpoint, keys: { p256dh: r.p256dh, auth: r.auth }, device: r.device })) : []
 export const dropPushSub = (endpoint) => db.prepare('DELETE FROM push_subs WHERE endpoint = ?').run(endpoint)
 const placeNameIn = (r, placeId) => (parse(r.data)?.places ?? []).find((p) => p[0] === placeId)?.[1]
@@ -838,7 +846,7 @@ function handlePeople(method, path, body, device, now) {
       db.prepare('DELETE FROM feedback WHERE device = ?').run(device)
       db.prepare('DELETE FROM leads WHERE device = ?').run(device)
       db.prepare('DELETE FROM events WHERE device = ?').run(device)
-      for (const t of ['slots', 'rsvps', 'push_subs', 'sessions', 'blocks', 'lists', 'party_guests', 'parties']) db.prepare(`DELETE FROM ${t} WHERE device = ?`).run(device)
+      for (const t of ['slots', 'rsvps', 'push_subs', 'sessions', 'blocks', 'lists', 'party_guests', 'parties', 'place_videos']) db.prepare(`DELETE FROM ${t} WHERE device = ?`).run(device)
       db.prepare('DELETE FROM friendships WHERE a = ? OR b = ?').run(device, device); db.prepare('DELETE FROM inbox WHERE device = ?').run(device); blob.del(`avatars/${pseudo(device)}.jpg`); db.prepare("UPDATE group_messages SET name = 'Alguém' WHERE device = ?").run(device)
       db.prepare("UPDATE messages SET voter = 'Alguém' WHERE device = ?").run(device)
       db.exec('COMMIT')
@@ -891,6 +899,20 @@ export function googleUsage() {
   const m = monthKey()
   const used = Object.fromEntries(db.prepare('SELECT sku, n FROM google_usage WHERE month = ?').all(m).map((r) => [r.sku, Number(r.n)]))
   return { month: m, skus: Object.fromEntries(Object.entries(GOOGLE_CAP).map(([k, cap]) => [k, { used: used[k] ?? 0, cap, free: GOOGLE_FREE[k] }])) }
+}
+
+/** some com o conteúdo denunciado (até a curadoria decidir) */
+function hideTarget(kind, target, why) {
+  db.prepare('INSERT OR IGNORE INTO hidden (kind, target_id, why, at) VALUES (?, ?, ?, ?)').run(kind, target, why.slice(0, 80), Date.now())
+  if (kind === 'review') db.prepare("UPDATE reviews SET status = 'oculta', motivo = ? WHERE id = ? AND status = 'ok'").run(why.slice(0, 40), target)
+}
+function reportedText(kind, id) {
+  const r = kind === 'review' ? db.prepare('SELECT note t FROM reviews WHERE id = ?').get(id)
+    : kind === 'message' ? db.prepare('SELECT text t FROM messages WHERE id = ?').get(id)
+    : kind === 'chat' ? db.prepare('SELECT text t FROM group_messages WHERE id = ?').get(id)
+    : kind === 'suggestion' ? db.prepare('SELECT comment t FROM suggestions WHERE id = ?').get(id) : null
+  const t = String(r?.t ?? '').trim()
+  return t.length >= 2 ? t : null
 }
 
 export function handleApi(method, path, req, body) {
@@ -1126,9 +1148,24 @@ export function handleApi(method, path, req, body) {
     return ok({ ok: true })
   }
 
+  // vídeos do TikTok na ficha: só o id do vídeo (o player oficial carrega o resto); 1 por pessoa por lugar, denunciável
+  if ((m = path.match(/^\/api\/places\/([A-Za-z0-9_-]{4,120})\/videos$/))) {
+    if (method === 'GET') return ok(db.prepare("SELECT id, video_id AS videoId, url, device, at FROM place_videos WHERE place_id = ? AND id NOT IN (SELECT target_id FROM hidden WHERE kind = 'video') ORDER BY at DESC LIMIT 6").all(m[1])
+      .map((v) => ({ id: v.id, videoId: v.videoId, url: v.url, mine: v.device === device, by: userName(v.device) ?? 'Alguém', at: v.at })))
+    if (!write) return bad('method', 405)
+    if (!qp.getUser.get(device)) return bad('perfil', 403)
+    if (!RE.place.test(m[1])) return bad('place')
+    if (body.remove) { db.prepare('DELETE FROM place_videos WHERE place_id = ? AND device = ?').run(m[1], device); return ok({ ok: true }) }
+    const u = str(body.url, 300).match(/^https:\/\/(?:www\.)?tiktok\.com\/@([A-Za-z0-9_.]{1,40})\/video\/(\d{8,25})/)
+    if (!u) return bad('link')
+    if (db.prepare('SELECT COUNT(*) n FROM place_videos WHERE device = ? AND at > ?').get(device, now - 86_400_000).n >= 10) return bad('rate_limited', 429)
+    db.prepare('DELETE FROM place_videos WHERE place_id = ? AND device = ?').run(m[1], device)
+    db.prepare('INSERT OR IGNORE INTO place_videos (id, place_id, video_id, url, device, at) VALUES (?, ?, ?, ?, ?, ?)').run(`pv-${randomBytes(6).toString('hex')}`, m[1], u[2], `https://www.tiktok.com/@${u[1]}/video/${u[2]}`, device, now)
+    return ok({ ok: true })
+  }
   // fotos do lugar: a casa verificada envia (até 10); a lista pública só traz as aprovadas pela IA, melhores primeiro
   if ((m = path.match(/^\/api\/places\/([A-Za-z0-9_-]{4,120})\/photos$/)) && method === 'GET') {
-    return ok(db.prepare("SELECT id, source, score FROM place_photos WHERE place_id = ? AND status = 'ok' AND id NOT IN (SELECT target_id FROM reports WHERE kind = 'placephoto' GROUP BY target_id HAVING COUNT(*) >= 3) ORDER BY source = 'casa' DESC, score DESC, at DESC LIMIT 12").all(m[1]))
+    return ok(db.prepare("SELECT id, source, score FROM place_photos WHERE place_id = ? AND status = 'ok' AND id NOT IN (SELECT target_id FROM hidden WHERE kind = 'placephoto') ORDER BY source = 'casa' DESC, score DESC, at DESC LIMIT 12").all(m[1]))
   }
   if ((m = path.match(/^\/api\/places\/([A-Za-z0-9_-]{4,120})\/photos$/)) && write) {
     const v = db.prepare('SELECT owner_device, status FROM venues WHERE place_id = ?').get(m[1])
@@ -1657,6 +1694,22 @@ export function handleApi(method, path, req, body) {
     groupNote(id, `${p.name ?? 'Alguém'} criou a turma`)
     return ok({ ok: true, id })
   }
+  // grupo do WhatsApp (chat.whatsapp.com) e trilha (open.spotify.com playlist/álbum): só admin cola, troca ou tira
+  if ((m = path.match(/^\/api\/groups\/(t-[a-z0-9]{10})\/links$/)) && write) {
+    const g = qp.getGroup.get(m[1])
+    if (!g || !groupAdmin(g, device)) return bad('not_admin', 403)
+    const cur = parse(g.links ?? 'null') ?? {}
+    const clean = (v, re) => { const t = str(v, 200).trim(); if (!t) return null; try { const u = new URL(t); return re.test(u.hostname + u.pathname) && u.protocol === 'https:' ? `https://${u.hostname}${u.pathname}` : undefined } catch { return undefined } }
+    for (const [k, re] of [['wa', /^chat\.whatsapp\.com\/[A-Za-z0-9]{10,40}$/], ['spotify', /^open\.spotify\.com\/(intl-[a-z-]+\/)?(playlist|album)\/[A-Za-z0-9]{22}$/]]) {
+      if (!(k in body)) continue
+      const v = clean(body[k], re)
+      if (v === undefined) return bad(`link_${k}`)
+      if (v) cur[k] = v; else delete cur[k]
+    }
+    db.prepare('UPDATE groups SET links = ? WHERE id = ?').run(JSON.stringify(cur), m[1])
+    if ('spotify' in body && cur.spotify) groupNote(m[1], `${userName(device) ?? 'Alguém'} colocou a trilha da turma`)
+    return ok({ ok: true, links: cur })
+  }
   // link de convite da turma: qualquer membro pega o link; admin pode trocar (o antigo para de funcionar)
   if ((m = path.match(/^\/api\/groups\/(t-[a-z0-9]{10})\/link$/)) && write) {
     const g = qp.getGroup.get(m[1])
@@ -1713,7 +1766,7 @@ export function handleApi(method, path, req, body) {
     if (!qp.member.get(m[1], device)) return bad('not_member', 403)
     if (method === 'GET') {
       const since = int(new URL(req.url, 'http://x').searchParams.get('since'), 0)
-      return ok(db.prepare(`SELECT id, device, name, text, at, ref FROM group_messages WHERE group_id = ? AND at > ? AND id NOT IN (SELECT target_id FROM reports WHERE kind = 'chat' GROUP BY target_id HAVING COUNT(*) >= 3) ORDER BY at DESC LIMIT 60`).all(m[1], since)
+      return ok(db.prepare(`SELECT id, device, name, text, at, ref FROM group_messages WHERE group_id = ? AND at > ? AND id NOT IN (SELECT target_id FROM hidden WHERE kind = 'chat') ORDER BY at DESC LIMIT 60`).all(m[1], since)
         .reverse().map((x) => ({ id: x.id, name: x.name, text: x.text, at: x.at, mine: x.device === device, pid: x.device === 'system' ? null : pseudo(x.device), system: x.device === 'system', ref: x.ref ?? null })))
     }
     if (write) {
@@ -1805,18 +1858,24 @@ export function handleApi(method, path, req, body) {
     return ok({ ok: true })
   }
 
-  // denúncia: qualquer pessoa denuncia avaliação, recado ou sugestão; com 3 denúncias de aparelhos diferentes some na hora
-  // e vai pra fila da curadoria, que remove ou mantém
+  // denúncia: o peso depende da confiança de quem denuncia (curadoria/nível alto pesa mais); soma 3 → some na hora e vai
+  // pra fila da curadoria, que remove ou mantém. Texto denunciado passa pela IA na primeira denúncia: se for ofensa,
+  // assédio, spam ou dado pessoal, some já (sem esperar mais ninguém). Regras públicas em /regras.
   if (method === 'POST' && path === '/api/reports') {
     if (!RE.device.test(device)) return bad('device')
-    const kind = ['review', 'message', 'suggestion', 'photo', 'placephoto', 'chat'].includes(body.kind) ? body.kind : null
+    const kind = ['review', 'message', 'suggestion', 'photo', 'placephoto', 'chat', 'video'].includes(body.kind) ? body.kind : null
     const target = str(body.id, 60)
     if (!kind || !target) return bad('report')
+    if (db.prepare('SELECT COUNT(*) n FROM reports WHERE device = ? AND at > ?').get(device, now - 3_600_000).n >= 20) return bad('rate_limited', 429)
     const reason = ['ofensivo', 'spam', 'falso', 'outro'].includes(body.reason) ? body.reason : 'outro'
+    const first = !db.prepare("SELECT 1 FROM reports WHERE kind = ? AND target_id = ? LIMIT 1").get(kind, target)
     db.prepare('INSERT OR IGNORE INTO reports (id, kind, target_id, device, reason, at) VALUES (?, ?, ?, ?, ?, ?)').run(`rp-${randomBytes(6).toString('hex')}`, kind, target, device, reason, now)
-    const n = db.prepare("SELECT COUNT(*) n FROM reports WHERE kind = ? AND target_id = ? AND status = 'aberta'").get(kind, target).n
-    if (n >= 3 && kind === 'review') db.prepare("UPDATE reviews SET status = 'oculta', motivo = 'denúncias' WHERE id = ?").run(target)
-    return ok({ ok: true })
+    const weight = (d) => { const r = roleOf(d); if (r !== 'usuario') return 3; const lv = curatorOf(d).level.n; return lv >= 3 ? 3 : lv >= 2 ? 2 : 1 }
+    const total = db.prepare("SELECT device FROM reports WHERE kind = ? AND target_id = ? AND status = 'aberta'").all(kind, target).reduce((a, r) => a + weight(r.device), 0)
+    if (total >= 3) hideTarget(kind, target, 'denúncias')
+    const text = first && hooks.moderateText ? reportedText(kind, target) : null
+    if (text) track(Promise.resolve(hooks.moderateText(kind, text)).then((v) => { if (v && !v.ok) hideTarget(kind, target, `ia: ${v.motivo}`) }).catch(() => {}))
+    return ok({ ok: true, hidden: total >= 3 })
   }
   if (method === 'GET' && path === '/api/admin/reports') {
     if (!isCurator(req)) return bad('admin', 401)
@@ -1827,11 +1886,12 @@ export function handleApi(method, path, req, body) {
         : r.kind === 'chat' ? db.prepare('SELECT name who, text FROM group_messages WHERE id = ?').get(r.target_id)
         : r.kind === 'placephoto' ? db.prepare("SELECT source who, 'p/' || place_id || '/' || id || '.jpg' text FROM place_photos WHERE id = ?").get(r.target_id)
         : r.kind === 'photo' ? db.prepare("SELECT voter who, request_id || '/' || id || '.jpg' text FROM photos WHERE id = ?").get(r.target_id)
+        : r.kind === 'video' ? db.prepare("SELECT 'vídeo do TikTok' who, url text FROM place_videos WHERE id = ?").get(r.target_id)
         : db.prepare('SELECT by_name who, comment text FROM suggestions WHERE id = ?').get(r.target_id)
       return { kind: r.kind, id: r.target_id, count: r.n, reasons: [...new Set(String(r.reasons).split(','))], at: r.last, who: t?.who ?? '—', text: t?.text ?? '(já removido)' }
     }))
   }
-  if ((m = path.match(/^\/api\/admin\/reports\/(review|message|suggestion|photo|placephoto|chat)\/([A-Za-z0-9_-]{1,60})$/)) && write) {
+  if ((m = path.match(/^\/api\/admin\/reports\/(review|message|suggestion|photo|placephoto|chat|video)\/([A-Za-z0-9_-]{1,60})$/)) && write) {
     if (!isCurator(req)) return bad('admin', 401)
     const [, kind, id] = m
     if (body.action === 'remove') {
@@ -1841,7 +1901,11 @@ export function handleApi(method, path, req, body) {
       if (kind === 'photo') removePhoto(id)
       if (kind === 'placephoto') removePlacePhoto(id)
       if (kind === 'chat') db.prepare('DELETE FROM group_messages WHERE id = ?').run(id)
-    } else if (kind === 'review') db.prepare("UPDATE reviews SET status = 'ok', motivo = NULL WHERE id = ? AND status = 'oculta'").run(id)
+      if (kind === 'video') db.prepare('DELETE FROM place_videos WHERE id = ?').run(id)
+    } else {
+      if (kind === 'review') db.prepare("UPDATE reviews SET status = 'ok', motivo = NULL WHERE id = ? AND status = 'oculta'").run(id)
+      db.prepare('DELETE FROM hidden WHERE kind = ? AND target_id = ?').run(kind, id)
+    }
     db.prepare("UPDATE reports SET status = ? WHERE kind = ? AND target_id = ?").run(body.action === 'remove' ? 'removida' : 'mantida', kind, id)
     return ok({ ok: true })
   }

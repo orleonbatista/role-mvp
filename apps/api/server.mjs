@@ -20,6 +20,7 @@ const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID ?? '235507423712-egg04ho66
 
 const ai = createAi({ dataDir, similarExamples, placeTexts })
 const { llm, moderateLLM, MODEL } = ai
+hooks.moderateText = ai.moderateText
 const push = createPush(dataDir)
 // avisos: no máximo 1 por pedido e tipo a cada 2 min por aparelho (votos em sequência viram 1 aviso)
 const lastPush = new Map()

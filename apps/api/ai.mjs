@@ -3,7 +3,7 @@
 // de 20 s não ocupa a vaga de quem está votando. Dados do banco chegam por funções injetadas (no PC, direto do
 // api.mjs; na AWS, por Invoke da Lambda da API).
 import { screen } from '../../packages/shared/src/guard.ts'
-import { DESTAQUES, askBody, moderateBody, ollamaBody, pickBody, summaryBody } from '../../packages/shared/src/llmPrompt.ts'
+import { DESTAQUES, askBody, linkPlaceBody, moderateBody, moderateTextBody, ollamaBody, pickBody, summaryBody } from '../../packages/shared/src/llmPrompt.ts'
 import { createLLM } from './providers.mjs'
 import { sameOrigin, send, who } from './http-util.mjs'
 
@@ -39,6 +39,37 @@ export function createAi({ dataDir, similarExamples, placeTexts }) {
     } catch { return { ok: true, motivo: '' } }
   }
 
+  /** texto denunciado: a IA decide se some já (até a curadoria revisar). Falhou → null (fica só no peso das denúncias) */
+  async function moderateText(kind, text) {
+    try {
+      const j = JSON.parse((await llm.chat(moderateTextBody(MODEL, kind, text), 8000)).content || '{}')
+      return { ok: j.ok !== false, motivo: j.ok === false ? String(j.motivo ?? 'conteúdo impróprio').slice(0, 60) : '' }
+    } catch { return null }
+  }
+
+  /** link do TikTok → { videoId, nome, bairro, cidade }: legenda pelo oEmbed público e a IA acha o lugar citado.
+   *  A legenda não é da pessoa (é do vídeo): não passa pelo filtro de injeção, só vai como dado com limite de tamanho. */
+  async function linkPlace(body, res, origin) {
+    let url = String(body.url ?? '').trim().slice(0, 300)
+    try {
+      let u = new URL(url)
+      // link curto (vm./vt.tiktok.com): segue o redirecionamento até o vídeo
+      if (/^(vm|vt)\.tiktok\.com$/.test(u.hostname)) { const r = await fetch(u, { redirect: 'follow', signal: AbortSignal.timeout(6000) }); u = new URL(r.url) }
+      if (!/^(www\.|m\.)?tiktok\.com$/.test(u.hostname)) return send(res, 400, { error: 'link' }, origin)
+      const id = u.pathname.match(/\/video\/(\d{8,25})/)?.[1]
+      if (!id) return send(res, 400, { error: 'link' }, origin)
+      url = `https://www.tiktok.com${u.pathname}`
+      const oe = await fetch(`https://www.tiktok.com/oembed?url=${encodeURIComponent(url)}`, { signal: AbortSignal.timeout(6000) })
+      if (!oe.ok) return send(res, 404, { error: 'video' }, origin)
+      const o = await oe.json()
+      const caption = String(o.title ?? '').slice(0, 600), author = String(o.author_unique_id ?? o.author_name ?? '').slice(0, 40)
+      let j = { nome: '', bairro: '', cidade: '' }
+      if (caption.trim()) try { j = JSON.parse((await llm.chat(linkPlaceBody(MODEL, caption, author), 12_000)).content || '{}') } catch { /* sem IA: devolve só o vídeo */ }
+      const clean = (v) => String(v ?? '').replace(/[#@]/g, '').trim().slice(0, 60)
+      return send(res, 200, { videoId: id, url, author, nome: clean(j.nome), bairro: clean(j.bairro), cidade: clean(j.cidade) }, origin)
+    } catch { return send(res, 400, { error: 'link' }, origin) }
+  }
+
   async function handle(req, res, origin) {
     if (req.method === 'GET' && req.url === '/health') {
       // ok se houver ao menos um provedor de nuvem configurado ou a GPU local com o modelo
@@ -53,7 +84,7 @@ export function createAi({ dataDir, similarExamples, placeTexts }) {
       const model = cloud[0] ? `${cloud[0].model} (${cloud[0].provider})` : MODEL
       return send(res, ok ? 200 : 503, { ok, model, gpu, providers, stats }, origin)
     }
-    if (req.method !== 'POST' || (req.url !== '/extract' && req.url !== '/ask' && req.url !== '/pick' && req.url !== '/summary')) return send(res, 404, { error: 'not_found' }, origin)
+    if (req.method !== 'POST' || (req.url !== '/extract' && req.url !== '/ask' && req.url !== '/pick' && req.url !== '/summary' && req.url !== '/linkplace')) return send(res, 404, { error: 'not_found' }, origin)
     if (!origin && !sameOrigin(req)) return send(res, 403, { error: 'origin' }, null)
 
     const ip = String(req.headers['cf-connecting-ip'] ?? req.socket.remoteAddress ?? '?')
@@ -68,6 +99,7 @@ export function createAi({ dataDir, similarExamples, placeTexts }) {
     // quem insiste (3 em 10 min) fica 15 min sem IA
     const key = who(req, ip)
     if ((strikes.get(key)?.until ?? 0) > Date.now()) { stats.limited++; return send(res, 429, { error: 'guard_cooldown' }, origin) }
+    if (req.url === '/linkplace') return linkPlace(body, res, origin)
     const userText = req.url === '/ask' ? body.question : req.url === '/pick' ? body.pedido : body.text
     // /summary não tem texto livre da pessoa (só ids e dados do lugar): não passa pelo filtro
     const g = req.url === '/summary' ? { ok: true } : screen(userText, req.url === '/ask' ? 200 : MAX_TEXT)
@@ -200,5 +232,5 @@ export function createAi({ dataDir, similarExamples, placeTexts }) {
     }
   }
 
-  return { llm, moderateLLM, handle, MODEL }
+  return { llm, moderateLLM, moderateText, handle, MODEL }
 }

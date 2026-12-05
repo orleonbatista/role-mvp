@@ -426,12 +426,13 @@ export const pushPlaceReview = (r: Review & { name: string; hue: number; placeNa
 export interface CommunityReviews { score: number | null; count: number; aspects?: Partial<Record<import('../lib/types').Aspect, [number, number]>>; again?: [number, number] | null; items: { id: string; name: string; hue: number; verdict: NonNullable<Review['verdict']>; note: string; at: number; mine: boolean; pending: boolean; pid: string; score?: number; aspects?: Partial<Record<import('../lib/types').Aspect, number>>; again?: boolean; with?: Review['with'] }[] }
 export const placeReviews = (id: string) => call<CommunityReviews>('GET', `/api/places/${encodeURIComponent(id)}/reviews`, undefined, { timeout: 4000 })
 export const ratings = () => call<Record<string, [number, number]>>('GET', '/api/ratings', undefined, { timeout: 4000 })
-export interface Turma { id: string; name: string | null; mine: boolean; admin?: boolean; updatedAt: number; visibility?: 'privada' | 'publica'; members: { name: string; hue: number; me: boolean; pid?: string; handle?: string | null; photo?: number | null; level?: string; owner?: boolean; admin?: boolean }[]; requests: { id: string; text: string; createdAt: number; decided: boolean; mine?: boolean }[] }
+export interface Turma { id: string; name: string | null; mine: boolean; admin?: boolean; links?: { wa?: string; spotify?: string }; updatedAt: number; visibility?: 'privada' | 'publica'; members: { name: string; hue: number; me: boolean; pid?: string; handle?: string | null; photo?: number | null; level?: string; owner?: boolean; admin?: boolean }[]; requests: { id: string; text: string; createdAt: number; decided: boolean; mine?: boolean }[] }
 export const myGroups = () => call<Turma[]>('GET', '/api/groups', undefined, { timeout: 4000 })
 export const renameGroup = (id: string, name: string) => call('POST', `/api/groups/${id}/name`, { name })
 export const leaveGroup = (id: string) => call('POST', `/api/groups/${id}/leave`, {})
 /** turma sem votação, link de convite e administração */
 export const createGroup = (name: string) => call<{ ok: boolean; id: string }>('POST', '/api/groups', { name })
+export const setGroupLinks = (gid: string, links: { wa?: string; spotify?: string }) => call<{ ok: boolean; links: { wa?: string; spotify?: string } }>('POST', `/api/groups/${gid}/links`, links)
 export const groupLink = (gid: string, reset = false) => call<{ ok: boolean; token: string }>('POST', `/api/groups/${gid}/link`, { reset }).then((r) => r?.token ?? null)
 export interface GroupPeek { id: string; name: string | null; members: { name: string; hue: number; pid: string; photo: number | null }[]; count: number; member: boolean }
 export const groupByLink = (token: string) => call<GroupPeek>('GET', `/api/groups/by-link/${encodeURIComponent(token)}`, undefined, { timeout: 6000 })
@@ -448,7 +449,11 @@ export const pushKey = () => call<{ key: string }>('GET', '/api/push/key', undef
 export const pushSubscribe = (sub: PushSubscriptionJSON) => call<{ ok: boolean }>('POST', '/api/push/subscribe', sub)
 
 /* ---------- denúncias ---------- */
-export type ReportKind = 'review' | 'message' | 'suggestion' | 'photo' | 'placephoto' | 'chat'
+export type ReportKind = 'review' | 'message' | 'suggestion' | 'photo' | 'placephoto' | 'chat' | 'video'
+export interface PlaceVideo { id: string; videoId: string; url: string; mine: boolean; by: string; at: number }
+export const placeVideos = (placeId: string) => call<PlaceVideo[]>('GET', `/api/places/${encodeURIComponent(placeId)}/videos`, undefined, { timeout: 6000 })
+export const addPlaceVideo = (placeId: string, url: string) => call<{ ok: boolean }>('POST', `/api/places/${encodeURIComponent(placeId)}/videos`, { url })
+export const removePlaceVideo = (placeId: string) => call<{ ok: boolean }>('POST', `/api/places/${encodeURIComponent(placeId)}/videos`, { remove: true })
 export const report = (kind: ReportKind, id: string, reason: string) => call('POST', '/api/reports', { kind, id, reason }).then(Boolean)
 export interface OpenReport { kind: ReportKind; id: string; count: number; reasons: string[]; at: number; who: string; text: string }
 export const openReports = () => call<OpenReport[]>('GET', '/api/admin/reports', undefined, { admin: true, timeout: 5000 })

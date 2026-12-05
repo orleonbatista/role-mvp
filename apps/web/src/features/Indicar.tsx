@@ -6,8 +6,12 @@ import { Camera, Check, MapPin, Search, Sparkles, X } from 'lucide-react'
 import { Button, Chip, Cover, Page, TopBar, cx } from '../ui/primitives'
 import { ease } from '../ui/motion'
 import { placeIcon } from '../ui/placeIcon'
-import { analyzePlace, confirmCommunityPlace, useCreateReview, useSync } from '../lib/api'
-import { uploadPlacePhoto } from '../data/remote'
+import { analyzePlace, confirmCommunityPlace, useCreateReview, useProfile, useSync } from '../lib/api'
+import { addPlaceVideo, uploadPlacePhoto } from '../data/remote'
+import { linkPlaceLLM, type LinkPlace } from '../data/llm'
+import { TIKTOK_RE } from './PlaceVideos'
+import { discoverForTaste } from '../lib/gdiscover'
+import { kmBetween } from '../lib/hours'
 import { shrink } from './GroupPanel'
 import { useQueryClient } from '@tanstack/react-query'
 import { NICHES, OCCASIONS, VIBES, nicheLabel, occasionLabel, priceLabel, vibeLabel } from '../lib/labels'
@@ -42,6 +46,12 @@ export function IndicarPage() {
   // quem cura foi lá: a curadoria já leva a avaliação junto (antes o lugar curado aparecia como "ninguém avaliou")
   const [verdict, setVerdict] = useState<'amei' | 'ok' | null>(null)
   const [det, setDet] = useState(emptyDetails)
+  // link do TikTok colado na busca: a IA lê a legenda, acha o lugar e o vídeo vai junto pra ficha depois de curar
+  const [video, setVideo] = useState<LinkPlace | null>(null)
+  const [reading, setReading] = useState(false)
+  const isLink = TIKTOK_RE.test(q.trim())
+  const me = useProfile().data
+  const [, setTick] = useState(0)
   const review = useCreateReview()
   const curator = !!useSync().data?.curator
   const maxShots = curator ? 10 : 3
@@ -53,8 +63,30 @@ export function IndicarPage() {
     const t = norm(q.trim())
     if (t.length >= 2) return places.filter((p) => p.kind !== 'evento' && (norm(p.name).includes(t) || norm(p.hood) === t)).slice(0, 15)
     if (fHood) return places.filter((p) => p.hood === fHood && p.curation === 'base' && (!fNiche || p.niches.includes(fNiche))).slice(0, 15)
+    // sem busca: lugares reais perto de quem cura e ainda sem curadoria, no gosto dela (Google, mais perto primeiro)
+    const home = me?.home
+    if (home && !isLink) return places.filter((p) => p.curation === 'base' && p.kind !== 'evento' && (!me.niches?.length || p.niches.some((n) => me.niches.includes(n))))
+      .map((p) => ({ p, d: kmBetween(home, p) ?? 99 })).filter((x) => x.d <= 4).sort((a, b) => a.d - b.d).slice(0, 8).map((x) => x.p)
     return []
-  }, [q, fHood, fNiche, done]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [q, fHood, fNiche, done, me?.home, isLink]) // eslint-disable-line react-hooks/exhaustive-deps
+  // a base perto ainda não foi buscada nesta sessão: uma busca do gosto (Google, com teto mensal) e recalcula
+  useEffect(() => {
+    if (!me?.home || fHood || q || results.length) return
+    void discoverForTaste({ lat: me.home.lat, lng: me.home.lng }, me.niches ?? []).then(() => setTick((n) => n + 1))
+  }, [me?.home?.lat]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function readLink() {
+    setReading(true); setGMsg('lendo o vídeo…')
+    const r = await linkPlaceLLM(q.trim())
+    setReading(false)
+    track('tiktok_link_read', { ok: !!r, found: !!r?.nome })
+    if (!r) { setGMsg('Não consegui ler esse link. Cole o link de um vídeo do TikTok.'); return }
+    setVideo(r)
+    if (!r.nome) { setQ(''); setGMsg('A legenda não cita o lugar. Busque pelo nome; o vídeo vai junto pra ficha.'); return }
+    const term = [r.nome, r.bairro, r.cidade].filter(Boolean).join(' ')
+    setQ(term); setGMsg('')
+    await searchG(term)
+  } // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!picked) { setConf(null); return }
@@ -72,9 +104,9 @@ export function IndicarPage() {
     return () => clearTimeout(t)
   }, [comment, picked?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function searchG() {
+  async function searchG(term = q.trim()) {
     setGMsg('buscando…')
-    const r = await searchGoogle(q.trim())
+    const r = await searchGoogle(term)
     track('places_search', { ok: r.ok, from: 'indicar' })
     if (r.ok) { setGoogle(r.places); setGMsg(r.places.length ? '' : 'Nada encontrado em SP.') }
     else setGMsg(r.reason === 'limite_dia' ? 'A cota de buscas do Google de hoje acabou.' : r.reason === 'limite_aparelho' ? 'Você já usou as buscas no Google de hoje.' : 'Não consegui buscar agora.')
@@ -87,6 +119,7 @@ export function IndicarPage() {
     const r = await confirmCommunityPlace(final, comment.trim()).catch(() => null)
     // avaliação de quem curou: vira a nota da comunidade do lugar (só se a curadoria foi aceita)
     if (verdict && r && r.status !== 'revisao') await review.mutateAsync({ placeId: final.id, went: true, verdict, note: comment.trim(), ...detailsPayload(det) }).catch(() => null)
+    if (video && r) { const v = await addPlaceVideo(final.id, video.url).catch(() => null); track('tiktok_attached', { ok: !!v, from: 'indicar' }); setVideo(null) }
     let sent = 0
     for (const d of shots) { try { if ((await uploadPlacePhoto(final.id, d))?.ok) sent++ } catch { /* segue */ } }
     setSending(false)
@@ -142,14 +175,23 @@ export function IndicarPage() {
           <>
             <label className="mt-5 flex items-center gap-2 rounded-full border border-line bg-surface px-4">
               <Search size={15} className="text-mute" />
-              <input value={q} onChange={(e) => { setQ(e.target.value); setGoogle(null); setGMsg('') }} placeholder="Nome do lugar" aria-label="Buscar lugar" autoFocus={!fHood}
+              <input value={q} onChange={(e) => { setQ(e.target.value); setGoogle(null); setGMsg('') }} placeholder="Nome do lugar ou link do TikTok" aria-label="Buscar lugar" autoFocus={!fHood}
                 className="h-12 min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-faint" />
             </label>
+            {isLink && (
+              <button onClick={readLink} disabled={reading} className="mt-3 flex w-full items-center gap-3 rounded-[20px] border border-dashed border-accent/40 px-4 py-3 text-left">
+                <Sparkles size={18} className="shrink-0 text-accent" />
+                <span className="min-w-0 flex-1"><span className="block text-[14px]">{reading ? 'Lendo o vídeo…' : 'Achar o lugar desse vídeo'}</span><span className="block text-[11px] text-mute">A IA lê a legenda do TikTok; o vídeo vai junto pra ficha</span></span>
+              </button>
+            )}
+            {video && !isLink && <p className="mt-3 text-[12px] text-accent">Vídeo de @{video.author || 'tiktok'} vai junto pra ficha do lugar.</p>}
+            {!q && !fHood && results.length > 0 && <p className="mt-4 text-[12px] uppercase tracking-[0.14em] text-mute">Perto de você e ainda sem curadoria</p>}
+            {!q && !fHood && !results.length && <p className="mt-3 text-[12px] text-faint">Dica: dá pra colar o link de um vídeo do TikTok aqui.</p>}
             {!q && fHood && <p className="mt-4 text-[12px] uppercase tracking-[0.14em] text-mute">Você conhece algum destes? {fNiche ? `${nicheLabel(fNiche)} · ` : ''}{fHood}</p>}
             <div className="mt-3 grid gap-2"><AnimatePresence initial={false}>{results.map(row)}</AnimatePresence></div>
             {results.some((p) => p.curation === 'base') && <p className="mt-2 text-right text-[11px] text-faint">Dados de lugares: Google Maps</p>}
-            {placesEnabled() && q.trim().length >= 3 && !google && (
-              <button onClick={searchG} className="mt-4 flex w-full items-center gap-3 rounded-[20px] border border-dashed border-white/15 px-4 py-3 text-left">
+            {placesEnabled() && q.trim().length >= 3 && !google && !isLink && (
+              <button onClick={() => searchG()} className="mt-4 flex w-full items-center gap-3 rounded-[20px] border border-dashed border-white/15 px-4 py-3 text-left">
                 <MapPin size={18} className="shrink-0 text-accent" />
                 <span className="min-w-0 flex-1"><span className="block truncate text-[14px]">Não achou? Buscar “{q.trim()}” no Google Maps</span><span className="block text-[11px] text-mute">{searchesLeftToday()} buscas hoje neste celular</span></span>
               </button>

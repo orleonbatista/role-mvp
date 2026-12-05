@@ -9,7 +9,7 @@ import { Avatar, Button, EmptyState, Page, Skeleton, TopBar } from '../ui/primit
 import { ease } from '../ui/motion'
 import { timeAgo } from '../lib/labels'
 import { track } from '../lib/track'
-import { avatarUrl, chatPlace, createGroup, editOption, groupByLink, groupChat, groupLink, inviteToGroup, joinByLink, leaveGroup, manageMember, myGroups, renameGroup, sendChat, setGroupVisibility, social, type Turma } from '../data/remote'
+import { avatarUrl, chatPlace, createGroup, editOption, groupByLink, groupChat, groupLink, inviteToGroup, joinByLink, setGroupLinks, leaveGroup, manageMember, myGroups, renameGroup, sendChat, setGroupVisibility, social, type Turma } from '../data/remote'
 import { useToast } from '../ui/Toast'
 import { useProfile } from '../lib/api'
 import { turmaInviteUrl } from '../lib/share'
@@ -214,6 +214,7 @@ function MembersButton({ t }: { t: Turma }) {
             ))}
           </ul>
           <InviteLink t={t} />
+          <TurmaLinks t={t} />
           {friends.length > 0 && (
             <>
               <p className="mb-2 mt-5 text-[13px] uppercase tracking-[0.14em] text-mute">Chamar amigos</p>
@@ -293,6 +294,48 @@ function InviteLink({ t }: { t: Turma }) {
     <div className="mt-4">
       <button onClick={() => go()} disabled={busy} className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-accent text-[14px] font-medium text-accent-ink"><Link2 size={16} />{busy ? 'Gerando…' : 'Convidar pelo link'}</button>
       {t.admin && <button onClick={() => go(true)} className="hit mt-2 w-full text-center text-[12px] text-faint">trocar o link (o antigo para de funcionar)</button>}
+    </div>
+  )
+}
+
+/** grupo do WhatsApp e trilha (Spotify) da turma: membros abrem; admin cola, troca ou tira */
+function TurmaLinks({ t }: { t: Turma }) {
+  const qc = useQueryClient()
+  const toast = useToast()
+  const [edit, setEdit] = useState<'wa' | 'spotify' | null>(null)
+  const [val, setVal] = useState('')
+  const links = t.links ?? {}
+  const spotifyEmbed = links.spotify?.replace('open.spotify.com/', 'open.spotify.com/embed/').replace(/\/intl-[a-z-]+\//, '/')
+  const save = async (k: 'wa' | 'spotify', v: string) => {
+    const r = await setGroupLinks(t.id, { [k]: v })
+    track('turma_links', { k, ok: !!r, clear: !v })
+    if (!r) { toast(k === 'wa' ? 'Cole um link de convite chat.whatsapp.com' : 'Cole o link de uma playlist ou álbum do Spotify'); return }
+    setEdit(null); setVal('')
+    qc.invalidateQueries({ queryKey: ['turmas'] })
+  }
+  if (!t.admin && !links.wa && !links.spotify) return null
+  return (
+    <div className="mt-4 grid gap-2">
+      {links.wa
+        ? <a href={links.wa} target="_blank" rel="noreferrer" onClick={() => track('turma_wa_open', {})} className="flex h-11 items-center justify-center gap-2 rounded-full bg-[#25d366] text-[14px] font-medium text-[#062b14]">Abrir o grupo do WhatsApp</a>
+        : t.admin && <button onClick={() => setEdit('wa')} className="h-11 rounded-full border border-dashed border-line text-[13px] text-mute">+ Grupo do WhatsApp da turma</button>}
+      {spotifyEmbed
+        ? <iframe title="Trilha da turma" src={spotifyEmbed} loading="lazy" className="h-[152px] w-full rounded-[14px] border-0" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" />
+        : t.admin && <button onClick={() => setEdit('spotify')} className="h-11 rounded-full border border-dashed border-line text-[13px] text-mute">+ Trilha da turma (playlist do Spotify)</button>}
+      {t.admin && (links.wa || links.spotify) && (
+        <div className="flex justify-center gap-4 text-[12px] text-faint">
+          {links.wa && <button className="hit" onClick={() => save('wa', '')}>tirar o grupo do zap</button>}
+          {links.spotify && <button className="hit" onClick={() => setEdit('spotify')}>trocar a trilha</button>}
+          {links.spotify && <button className="hit" onClick={() => save('spotify', '')}>tirar a trilha</button>}
+        </div>
+      )}
+      <Sheet open={!!edit} onClose={() => setEdit(null)}>
+        <p className="font-serif text-[26px] leading-tight">{edit === 'wa' ? 'Grupo do WhatsApp' : 'Trilha da turma'}</p>
+        <p className="mt-1 text-[13px] text-mute">{edit === 'wa' ? 'No grupo: Dados do grupo → Convidar via link → Copiar. Só quem é da turma vê.' : 'No Spotify: … → Compartilhar → Copiar link da playlist ou do álbum.'}</p>
+        <input value={val} onChange={(e) => setVal(e.target.value.slice(0, 200))} inputMode="url" placeholder={edit === 'wa' ? 'https://chat.whatsapp.com/…' : 'https://open.spotify.com/playlist/…'} aria-label="Link"
+          className="mt-4 h-12 w-full rounded-full border border-line bg-white/[0.03] px-4 text-[14px] outline-none focus:border-accent" />
+        <Button size="lg" className="mt-3 w-full" disabled={val.trim().length < 20} onClick={() => edit && save(edit, val.trim())}>Salvar</Button>
+      </Sheet>
     </div>
   )
 }
