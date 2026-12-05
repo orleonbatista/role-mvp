@@ -6,5 +6,5 @@ export default defineConfig({
   timeout: 90_000,
   retries: 1,
   reporter: [['list'], ['html', { open: 'never' }]],
-  use: { baseURL: process.env.E2E_BASE_URL ?? 'https://orleonbatista.github.io/role-mvp/', ...devices['Pixel 7'], locale: 'pt-BR', timezoneId: 'America/Sao_Paulo', trace: 'retain-on-failure' },
+  use: { baseURL: process.env.E2E_BASE_URL ?? 'https://dzacfh7xoiyv3.cloudfront.net/', ...devices['Pixel 7'], locale: 'pt-BR', timezoneId: 'America/Sao_Paulo', trace: 'retain-on-failure' },
 })

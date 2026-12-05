@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node server.mjs",
     "build:lambda": "node build.mjs",
-    "test:pg": "node test/pg-smoke.mjs"
+    "test:pg": "node test/pg-static.mjs",
+    "test:smoke": "node test/smoke.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-lambda": "^3.1184.0",

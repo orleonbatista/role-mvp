@@ -22,6 +22,8 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm, cache-dependency-path: apps/web/package-lock.json }
       - run: npm ci
+      # alvo: o site na AWS (mesma origem do backend em /gw); o config/llm.json aponta pra ele
+      - run: echo "E2E_BASE_URL=$(jq -r '.url' ../../config/llm.json | sed 's#/gw$#/#')" >> "$GITHUB_ENV"
       - run: npx playwright install --with-deps chromium
       - run: npx playwright test
       - if: always()

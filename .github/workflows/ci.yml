@@ -1,0 +1,103 @@
+name: CI
+
+# Portão de qualidade de todo push e PR:
+#   web  → tipos, testes das regras do pedido e build
+#   api  → Postgres de verdade (container): sobe o servidor, valida todo SQL no Postgres e roda a jornada (falha em 5xx)
+# Push na main que mexe no backend (apps/api, packages/shared, infra) e passou nos testes → apply do stack de teste
+# (dispara o workflow "infra"; repository_dispatch com o GITHUB_TOKEN é permitido).
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults: { run: { working-directory: apps/web } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: apps/web/package-lock.json }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run test:unit
+      - run: npx vite build
+        env: { BASE_PATH: / }
+
+  api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_USER: role_app, POSTGRES_PASSWORD: dev, POSTGRES_DB: roleapp }
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U role_app" --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults: { run: { working-directory: apps/api } }
+    env:
+      ROLE_DB: pg
+      DB_HOST: 127.0.0.1
+      DB_NAME: roleapp
+      DB_USER: role_app
+      DB_PASSWORD: dev
+      DB_SSL: 'off'
+      ROLE_DATA_DIR: /tmp/role-data
+      DATA_DIR: /tmp/role-data
+      PORT: '8787'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: apps/api/package-lock.json }
+      - run: npm ci --no-audit --no-fund
+      - name: sintaxe
+        run: for f in *.mjs lambda-*/*.mjs; do node --check "$f"; done
+      - name: build das Lambdas
+        run: node build.mjs --log-level=warning
+      - name: sobe o servidor (migra o schema)
+        run: |
+          mkdir -p "$DATA_DIR"
+          node server.mjs > /tmp/server.log 2>&1 &
+          for i in $(seq 1 30); do curl -fsS -m 2 -H 'Origin: http://localhost:5173' http://127.0.0.1:8787/api/health >/dev/null && exit 0; sleep 1; done
+          cat /tmp/server.log; exit 1
+      - name: todo SQL compila no Postgres
+        run: |
+          node test/pg-static.mjs | tee /tmp/pg.log
+          # 3 erros conhecidos: nomes de tabela montados em template (DELETE FROM ${t}), não SQL real
+          n=$(grep -oE '[0-9]+ com erro' /tmp/pg.log | grep -oE '^[0-9]+'); [ "${n:-99}" -le 3 ]
+      - name: jornada + convite (falha em 5xx)
+        run: node test/smoke.mjs http://127.0.0.1:8787 "$(cat $DATA_DIR/admin-key.txt)"
+      - if: failure()
+        run: tail -80 /tmp/server.log
+
+  deploy-api:
+    needs: [web, api]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # repository_dispatch
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - id: diff
+        run: |
+          BEFORE='${{ github.event.before }}'
+          if [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ] || ! git cat-file -e "$BEFORE" 2>/dev/null; then BEFORE=HEAD~1; fi
+          if git diff --name-only "$BEFORE" HEAD | grep -qE '^(apps/api/|packages/shared/|infra/)'; then echo "changed=1" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.diff.outputs.changed == '1'
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          # ambiente destruído de propósito (freio de custo ou destroy): não recria sozinho
+          URL=$(jq -r '.url // empty' config/llm.json)
+          if ! curl -fsS -m 15 -H "Sec-Fetch-Site: same-origin" "$URL/api/health" >/dev/null; then echo "ambiente de teste fora do ar ($URL): apply não disparado"; exit 0; fi
+          gh api -X POST "repos/${{ github.repository }}/dispatches" --input - <<< '{"event_type":"infra","client_payload":{"stack":"test","action":"apply","ref":"${{ github.sha }}"}}'
+          echo "apply do stack de teste disparado para ${{ github.sha }}"

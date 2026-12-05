@@ -12,7 +12,8 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  # sem cancelar: um s3 sync --delete interrompido no meio deixaria o site pela metade
+  cancel-in-progress: false
 
 jobs:
   build:
