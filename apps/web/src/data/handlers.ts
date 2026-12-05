@@ -6,6 +6,7 @@ import type {
 } from '../lib/types'
 import { confidenceOf, norm, introFor, parseRequest, rank, timeOptions, toExample, unmetFor } from './ranker'
 import { pickWithLLM, refineWithLLM } from './llm'
+import { googleBlocked } from '../lib/gbudget'
 import { geocodeQuery, isGazetteer } from './gazetteer'
 import type { PickFact } from './llmPrompt'
 import { people } from './seeds/people'
@@ -523,7 +524,7 @@ export const handlers = [
     if (picked) top = [...picked, ...top.filter((r) => !picked.some((p) => p.place.id === r.place.id))]
     track('quick_search', { n: top.length, niches: criteria.niches })
     // sem Google (limite do dia ou fora): a tela avisa que só olhou os curados, em vez de fingir que achou o pedido
-    const degraded = !criteria.onlyCurated && (googleDown() || limits.basic)
+    const degraded = !criteria.onlyCurated && (googleDown() || limits.basic || googleBlocked('text_pro') || googleBlocked('text_ent_atm'))
     return HttpResponse.json({ criteria, degraded, term: cleanQuery(body.text).slice(0, 40), results: top.slice(0, 8).map((r) => ({ ...r, aiNote: r.aiNote ?? aiNotes.get(tmp.id)?.get(r.place.id) })) })
   }),
 
@@ -562,7 +563,7 @@ export const handlers = [
     const picked = await curateWithLLM(tmp, top, profile)
     if (picked) top = [...picked, ...top.filter((r) => !picked.some((p) => p.place.id === r.place.id))]
     track('reprompt_search', { n: top.length, adj })
-    const degraded = !c.onlyCurated && (googleDown() || limits.basic)
+    const degraded = !c.onlyCurated && (googleDown() || limits.basic || googleBlocked('text_pro') || googleBlocked('text_ent_atm'))
     return HttpResponse.json({ criteria: c, degraded, results: top.slice(0, 3).map((r) => ({ ...r, aiNote: r.aiNote ?? aiNotes.get(tmp.id)?.get(r.place.id) })) })
   }),
 
