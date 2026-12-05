@@ -140,7 +140,7 @@ export function VotePage() {
   return (
     <Page footer={footer} tabbed={!!me?.onboarded}>
       <div className="flex items-center gap-2 px-5 pt-safe-lg">
-        <button onClick={() => nav('/')} className="font-serif text-xl italic" aria-label="Ir pro início">rolê<span className="text-accent">.</span></button>
+        <button onClick={() => nav('/')} className="hit font-serif text-xl italic" aria-label="Ir pro início">rolê<span className="text-accent">.</span></button>
         {/* qualquer pessoa manda a votação adiante (antes só dava depois de votar, e só pelo zap) */}
         {data && (
           <button onClick={async () => { const via = await shareLink({ text: `Vota no rolê: “${data.request.text}” 👇`, url: currentVoteLink() }, toast); track('vote_reshared', { id, via }) }}

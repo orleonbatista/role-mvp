@@ -346,7 +346,7 @@ export async function pullQueue(): Promise<boolean> {
 }
 export const pushReview = (id: string, status: EventSubmission['status']) =>
   call('POST', `/api/submissions/${encodeURIComponent(id)}/status`, { status }, { admin: true }).then(Boolean)
-export const checkAdmin = async () => !!(await call('GET', '/api/admin/check', undefined, { admin: true }))
+export const checkAdmin = async () => !!(await call<{ ok: boolean }>('GET', '/api/admin/check', undefined, { admin: true }))?.ok
 /** papel deste aparelho (conta Google na lista de admins, curador promovido, ou chave da curadoria) */
 export type Role = 'admin' | 'curador' | 'usuario'
 export const myRole = async (): Promise<Role> => ((await call<{ ok: boolean; role: Role }>('GET', '/api/admin/check', undefined, { admin: true, timeout: 3000 }))?.role ?? 'usuario')

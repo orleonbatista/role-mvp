@@ -115,7 +115,7 @@ export function CuratorCard({ c, mine }: { c: CuratorProfile; mine?: boolean }) 
         <p className="mt-2 text-[12px] text-faint">Indique um lugar, avalie um rolê ou mande uma foto: o que a comunidade aceitar vira xp.</p>
       )}
       <div className="mt-4"><BadgeGrid badges={c.badges} onlyEarned={!mine} /></div>
-      {mine && <Link to="/curadores" className="mt-3 block text-center text-[12px] text-mute underline-offset-4 hover:text-ink hover:underline">ver quem mais cura na cidade</Link>}
+      {mine && <Link to="/curadores" className="hit mt-3 block text-center text-[12px] text-mute underline-offset-4 hover:text-ink hover:underline">ver quem mais cura na cidade</Link>}
     </div>
   )
 }

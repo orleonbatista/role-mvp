@@ -40,7 +40,9 @@ async function audit(page: Page, screen: string, device: string, out: { screens:
       const isField = /INPUT|SELECT|TEXTAREA/.test(el.tagName)
       const name = label(el) || (isField && (el.getAttribute('placeholder') || (el.id && document.querySelector(`label[for="${el.id}"]`)?.textContent) || el.closest('label')?.textContent)) || ''
       if (!name && (el as HTMLInputElement).type !== 'hidden') f.push({ kind: 'sem-nome', detail: desc(el) + ` (${el.outerHTML.slice(0, 80)})` })
-      if (!isField && (b.width < 32 || b.height < 32) && !el.closest('p, li span')) f.push({ kind: 'alvo-pequeno', detail: `${desc(el)} ${Math.round(b.width)}×${Math.round(b.height)}` })
+      // .hit amplia a área de toque com ::after (16 px na largura, 24 na altura)
+      const hit = el.classList.contains('hit') ? [16, 24] : [0, 0]
+      if (!isField && (b.width + hit[0] < 32 || b.height + hit[1] < 32) && !el.closest('p, li span')) f.push({ kind: 'alvo-pequeno', detail: `${desc(el)} ${Math.round(b.width)}×${Math.round(b.height)}` })
     }
     // texto: tamanho e contraste aproximado contra o fundo opaco mais próximo
     const rgb = (c: string) => (c.match(/[\d.]+/g) ?? []).map(Number)
@@ -59,6 +61,9 @@ async function audit(page: Page, screen: string, device: string, out: { screens:
       const size = parseFloat(s.fontSize)
       const txt = (el as HTMLElement).innerText.trim().slice(0, 30)
       if (size < 11 && !seen.has('t' + txt)) { seen.add('t' + txt); f.push({ kind: 'texto-pequeno', detail: `${size}px "${txt}"` }) }
+      // texto em animação de entrada (opacidade < 1 em algum ancestral) ou controle desativado: fora da conta
+      let op = 1; for (let e: Element | null = el; e; e = e.parentElement) op *= parseFloat(getComputedStyle(e).opacity || '1')
+      if (op < 0.95 || el.closest('[disabled],[aria-disabled=true]')) continue
       const c = rgb(s.color); const a = c[3] ?? 1; const bg = bgOf(el)
       const fg = [0, 1, 2].map((i) => c[i] * a * parseFloat(s.opacity || '1') + bg[i] * (1 - a * parseFloat(s.opacity || '1')))
       const L1 = lum(fg), L2 = lum(bg); const ratio = (Math.max(L1, L2) + 0.05) / (Math.min(L1, L2) + 0.05)
@@ -94,6 +99,9 @@ test('auditoria de todas as telas', async ({ page }, info) => {
     await audit(page, name, device, out, Date.now())
   }
   await go('privacidade', '08-privacidade')
+  await go('regras', '08b-regras', 'Regras da')
+  await go('curadores', '08c-curadores')
+  await go('curados', '08d-curados')
   await go('divulgar', '09-divulgar')
 
   // cadastro

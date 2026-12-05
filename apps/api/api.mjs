@@ -1911,7 +1911,8 @@ export function handleApi(method, path, req, body) {
   }
   if (method === 'GET' && path === '/api/admin/check') {
     const role = keyOk(req) ? 'admin' : roleOf(devOf(req))
-    return role === 'usuario' ? bad('admin', 401) : ok({ ok: true, role })
+    // papel comum responde 200 (o app pergunta em toda abertura do perfil; 401 virava erro no console)
+    return ok({ ok: role !== 'usuario', role })
   }
   if (method === 'GET' && path === '/api/admin/users') {
     if (!isAdmin(req)) return bad('admin', 401)

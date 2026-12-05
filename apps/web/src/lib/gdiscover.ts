@@ -3,7 +3,7 @@ import { FIELDS, fromSnap, toPlace } from './places'
 import { hoodCoord, knownHoodNear } from './hours'
 import { registerPlace } from '../data/seeds/places'
 import { track } from './track'
-import { reserve } from './gbudget'
+import { googleBlocked, reserve } from './gbudget'
 
 /* Descoberta só pelo Google (Text Search, campos Pro: 5.000 grátis/mês; teto mensal no servidor, gbudget.ts).
    Só entram lugares em funcionamento (businessStatus OPERATIONAL). Nada é salvo: os resultados ficam em memória
@@ -80,8 +80,9 @@ export async function discoverForTaste(center: { lat: number; lng: number } | un
   const qs = (niches.length ? niches : (['drinks', 'boteco'] as Niche[])).slice(0, 3).map((n) => QUERY[n] ?? 'bar')
   const lists = await Promise.all(qs.map((q) => discover(q, center)))
   const n = new Set(lists.flat().map((p) => p.id)).size
-  if (n > 0) return n
-  // plano B: Google sem cota (ou sem nada no raio) → OpenStreetMap, gratuito e aberto
+  // plano B (OpenStreetMap) só quando o Google não está disponível (fora do ar, sem chave ou teto do mês);
+  // Google respondendo sem nada no raio não é motivo pra outra chamada
+  if (n > 0 || !googleUnavailable('text_pro')) return n
   return (await discoverOSM(center)).length
 }
 
@@ -95,6 +96,7 @@ const OSM_KIND: Record<string, { kind: Place['kind']; niche: Niche; tagline: str
   cafe: { kind: 'restaurante', niche: 'cafe' as Niche, tagline: 'Café' }, nightclub: { kind: 'balada', niche: 'eletronica', tagline: 'Balada' },
 }
 export let osmUsed = false
+const googleUnavailable = (sku: Parameters<typeof googleBlocked>[0]) => !KEY || googleDown() || googleBlocked(sku)
 export async function discoverOSM(center: { lat: number; lng: number }, radius = RADIUS): Promise<Place[]> {
   const ck = `osm|${center.lat.toFixed(2)},${center.lng.toFixed(2)}|${radius}`
   if (!done.has(ck)) {
@@ -104,7 +106,8 @@ export async function discoverOSM(center: { lat: number; lng: number }, radius =
         const q = `[out:json][timeout:10];(node(around:${Math.min(radius, 4000)},${center.lat},${center.lng})[amenity~"^(bar|pub|biergarten|restaurant|cafe|nightclub)$"][name];way(around:${Math.min(radius, 4000)},${center.lat},${center.lng})[amenity~"^(bar|pub|biergarten|nightclub)$"][name];);out center 80;`
         // servidor principal e um espelho público (o principal às vezes fica ocupado)
         let r: Response | null = null
-        for (const host of ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']) {
+        // overpass-api.de não manda CORS quando está ocupado (erro no console): os espelhos vêm primeiro
+        for (const host of ['https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass-api.de/api/interpreter']) {
           try { r = await fetch(host, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: AbortSignal.timeout(9000) }) } catch { r = null }
           if (r?.ok) break
         }
@@ -228,7 +231,7 @@ export async function discoverForRequest(c: Criteria, home?: Home, text = '') {
   // pouca coisa no raio da referência: amplia uma vez com a busca básica (mais barata) até o dobro do raio
   if (n < 3 && c.hood) n += (await discover(`${kinds} ${c.hood}`, center, radiusKm * 2000)).length
   // Google sem cota ou sem resultado: lugares do OpenStreetMap no mesmo raio (plano B)
-  return n > 0 ? n : (await discoverOSM(center, radiusKm * 2000)).length
+  return n > 0 || !googleUnavailable('text_ent_atm') ? n : (await discoverOSM(center, radiusKm * 2000)).length
 }
 
 /** centro de quem usa: região do cadastro ou centro do bairro escolhido */

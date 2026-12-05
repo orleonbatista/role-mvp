@@ -214,7 +214,7 @@ export function ProfilePage() {
       </section>
 
       <div className="mt-10 flex justify-center">
-        <button onClick={resetAll} className="flex items-center gap-2 text-xs text-faint hover:text-ink"><RotateCcw size={12} /> zerar dados locais</button>
+        <button onClick={resetAll} className="hit flex items-center gap-2 text-xs text-faint hover:text-ink"><RotateCcw size={12} /> zerar dados locais</button>
       </div>
     </Page>
   )
