@@ -67,6 +67,8 @@ export function NewRequest() {
   if (occ) detected.push({ key: 'o', icon: <Sparkles size={12} />, label: occasionLabel(occ) })
   if (parsed && (parsed.groupSize > 2 || group)) detected.push({ key: 'g', icon: <Users size={12} />, label: `${size} pessoas` })
   if (parsed?.hood) detected.push({ key: 'h', icon: <MapPin size={12} />, label: parsed.hood })
+  // referência fora dos bairros ("metrô Tatuapé"): mostra como a pessoa escreveu, com acento
+  else if (parsed?.where) detected.push({ key: 'h', icon: <MapPin size={12} />, label: spanOf(text, parsed.where) })
   if (parsed?.when) detected.push({ key: 'w', icon: <Clock size={12} />, label: parsed.when.label })
   if (parsed?.budget) detected.push({ key: 'b', icon: <Banknote size={12} />, label: `até R$ ${parsed.budget}` })
   parsed?.niches.forEach((n) => detected.push({ key: 'n' + n, icon: <Music2 size={12} />, label: nicheLabel(n) }))
@@ -250,4 +252,18 @@ function SearchSteps() {
       </div>
     </motion.div>
   )
+}
+
+/** trecho original do texto que corresponde a um termo já normalizado ("metro tatuape" → "metrô Tatuapé") */
+function spanOf(text: string, target: string) {
+  let flat = ''
+  const at: number[] = []
+  for (let i = 0; i < text.length; i++) {
+    const n = text[i].normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    for (const ch of n) { flat += ch; at.push(i) }
+  }
+  const k = flat.indexOf(target)
+  if (k < 0) return target
+  const out = text.slice(at[k], at[k + target.length - 1] + 1)
+  return out.charAt(0).toUpperCase() + out.slice(1)
 }

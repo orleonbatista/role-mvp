@@ -15,7 +15,7 @@ import { track } from '../lib/track'
 import type { Place } from '../lib/types'
 import { appInviteUrl } from '../lib/share'
 import { useEffect } from 'react'
-import { CuratorCard, LevelChip } from './Curator'
+import { CuratorCard, CuratorSeal, LevelChip } from './Curator'
 
 /* Rede social do rolê: amigos (pedido → aceite), feed com o que os amigos avaliaram/fecharam/listaram,
    perfil público, listas de curadoria e ranking de curadores. Tudo no servidor; sem conexão, a tela avisa. */
@@ -24,7 +24,7 @@ const levelTone = (r: Rep) => (r.level.startsWith('curador') ? 'accent' : 'defau
 const PersonRow = ({ p, right }: { p: PersonCard; right?: React.ReactNode }) => (
   <div className="flex items-center gap-3 px-4 py-3">
     <Link to={`/u/${p.pid}`} className="flex min-w-0 flex-1 items-center gap-3">
-      <Avatar name={p.name} hue={p.hue} size={36} src={avatarUrl(p.pid, p.photo)} />
+      <span className="relative shrink-0"><Avatar name={p.name} hue={p.hue} size={36} src={avatarUrl(p.pid, p.photo)} /><CuratorSeal c={p.curator} size={15} overlay /></span>
       <span className="min-w-0"><span className="block truncate text-[15px]">{p.name}</span><span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-[11px] text-mute"><span className="truncate">{p.handle ? `${p.handle} · ` : ''}{p.reputation.level} · {p.reputation.points} pts</span><LevelChip c={p.curator} /></span></span>
     </Link>
     {right}
@@ -144,7 +144,9 @@ export function PersonPage() {
             <Avatar name={p.name} hue={p.hue} size={68} src={avatarUrl(p.pid, p.photo)} />
             <div className="min-w-0">
               <h1 className="font-serif text-[36px] leading-none">{p.name}</h1>
-              {p.handle && <p className="mt-1 text-[14px] text-accent">{p.handle}</p>}
+              {(p.handle || (p.curator && p.curator.level.n > 0)) && (
+                <p className="mt-1 flex items-center gap-1.5 text-[14px] text-accent">{p.handle}{p.curator && <CuratorSeal c={{ level: p.curator.level.n, name: p.curator.level.name, xp: p.curator.xp }} />}</p>
+              )}
               <p className="mt-0.5 text-[13px] text-mute">{p.hood ?? ''}{p.friendsCount ? ` · ${p.friendsCount} amigos` : ''}</p>
             </div>
           </div>

@@ -28,6 +28,34 @@ export function LevelChip({ c, className }: { c?: CuratorChip | null; className?
   )
 }
 
+const LEVEL_BG = ['bg-white/10', 'bg-sky-400', 'bg-accent', 'bg-amber-400', 'bg-fuchsia-400', 'bg-orange-400']
+
+/** selo de curador ao lado do @ (ou sobre a foto): só a partir de Olheiro; toque explica o nível */
+export function CuratorSeal({ c, size = 18, overlay, className }: { c?: Pick<CuratorChip, 'level' | 'name' | 'xp'> | null; size?: number; overlay?: boolean; className?: string }) {
+  const [open, setOpen] = useState(false)
+  if (!c || c.level < 1) return null
+  const I = LEVEL_ICON[c.level] ?? Medal
+  return (
+    <>
+      <button type="button" onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen(true) }}
+        aria-label={`Selo de curador: ${c.name}`} title={c.name}
+        className={cx('inline-grid shrink-0 place-items-center rounded-full text-black ring-2 ring-bg', LEVEL_BG[c.level], overlay && 'absolute -bottom-0.5 -left-0.5', className)}
+        style={{ width: size, height: size }}>
+        <I size={Math.round(size * 0.58)} strokeWidth={2.4} />
+      </button>
+      <Sheet open={open} onClose={() => setOpen(false)}>
+        <div className="text-center">
+          <span className={cx('mx-auto grid size-16 place-items-center rounded-full text-black', LEVEL_BG[c.level])}><I size={28} /></span>
+          <p className="mt-3 text-[11px] uppercase tracking-[0.12em] text-mute">selo de curador · nível {c.level}</p>
+          <p className="font-serif text-[30px] leading-tight">{c.name}</p>
+          <p className="mt-1 text-[14px] text-mute">{c.xp} xp com o que indicou, avaliou e revisou e a comunidade aceitou.</p>
+          <Link to="/curadores" onClick={() => setOpen(false)} className="mt-4 inline-block text-[13px] text-accent underline-offset-4 hover:underline">ver os curadores da cidade</Link>
+        </div>
+      </Sheet>
+    </>
+  )
+}
+
 export function BadgeGrid({ badges, onlyEarned }: { badges: CuratorBadge[]; onlyEarned?: boolean }) {
   const [open, setOpen] = useState<CuratorBadge | null>(null)
   const list = onlyEarned ? badges.filter((b) => b.earned) : [...badges].sort((a, b) => Number(b.earned) - Number(a.earned) || b.cur / b.goal - a.cur / a.goal)
@@ -129,7 +157,7 @@ export function CuratorsPage() {
           {(q.data ?? []).map((p, i) => (
             <Link key={p.pid} to={`/u/${p.pid}`} className={cx('flex items-center gap-3 rounded-[18px] border px-3 py-2.5', p.me ? 'border-accent/50 bg-accent/[0.05]' : 'border-line')}>
               <span className="w-6 shrink-0 text-center font-serif text-[18px] text-mute">{i + 1}</span>
-              <Avatar name={p.name} hue={p.hue} size={36} src={avatarUrl(p.pid, p.photo)} />
+              <span className="relative shrink-0"><Avatar name={p.name} hue={p.hue} size={36} src={avatarUrl(p.pid, p.photo)} /><CuratorSeal c={p.curator} size={15} overlay /></span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[14px]">{p.name}{p.me ? ' (você)' : ''}</span>
                 <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-mute"><LevelChip c={p.curator} />{p.curator.badges ? `${p.curator.badges} badges` : ''}</span>

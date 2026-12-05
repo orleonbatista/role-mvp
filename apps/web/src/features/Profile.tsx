@@ -2,7 +2,7 @@ import { confirmSheet } from '../ui/Confirm'
 import { motion } from 'motion/react'
 import { Link, useNavigate } from 'react-router'
 import { ArrowUpRight, BarChart3, MapPinPlus, Megaphone, RotateCcw, Settings2, ShieldCheck, Sparkles, Trash2, Users } from 'lucide-react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { GoogleButton } from './GoogleButton'
 import { avatarUrl, deleteMe, setHandle, uploadAvatar } from '../data/remote'
 import { FeedbackButton } from '../app/FeedbackButton'
@@ -19,7 +19,8 @@ import { useDiary, useProfile, useSaveProfile, useSync } from '../lib/api'
 import { placeIcon } from '../ui/placeIcon'
 import { NICHES, VERDICT_LABEL, nicheLabel, timeAgo, vibeLabel } from '../lib/labels'
 import { resetAll } from '../db/db'
-import { MyCurator } from './Curator'
+import { CuratorSeal, MyCurator } from './Curator'
+import { myCurator } from '../data/remote'
 
 export function ProfilePage() {
   const nav = useNavigate()
@@ -28,6 +29,7 @@ export function ProfilePage() {
   const sync = useSync().data
   const qc = useQueryClient()
   const toast = useToast()
+  const cur = useQuery({ queryKey: ['curator', 'me'], queryFn: myCurator, staleTime: 60_000 }).data
   async function eraseAll() {
     if (!(await confirmSheet({ title: 'Apagar seus dados?', text: 'Perfil, avaliações e participação em turmas saem do servidor e deste celular. Não dá pra desfazer.', ok: 'Apagar tudo', danger: true }))) return
     const r = await deleteMe()
@@ -60,7 +62,7 @@ export function ProfilePage() {
           </motion.button>
         </div>
         <h1 className="relative mt-4 font-serif text-[42px] leading-none">{me.name}</h1>
-        <p className="mt-1 text-sm text-mute"><HandleEditor handle={me.handle} /> · {me.hood}</p>
+        <p className="mt-1 flex items-center gap-1.5 text-sm text-mute"><HandleEditor handle={me.handle} />{cur && <CuratorSeal c={{ level: cur.level.n, name: cur.level.name, xp: cur.xp }} />}<span>· {me.hood}</span></p>
 
         <div className="mt-6 grid grid-cols-3 divide-x divide-line rounded-[22px] border border-line bg-surface/60 py-4 text-center">
           {[{ k: 'rolês avaliados', v: diary.filter((d) => d.went).length }, { k: 'pedidos', v: requests.length }, { k: 'reputação', v: rep }].map((s) => (
