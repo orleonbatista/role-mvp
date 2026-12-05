@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import type { Home, Place } from '../lib/types'
 import { track } from '../lib/track'
 import { reserve } from '../lib/gbudget'
+import { mapsUrlOf } from '../lib/places'
 
 /* Mapa estático (Maps Static API: 10 mil grátis/mês) com as opções numeradas e a região de quem pediu.
    Uma imagem só, sem script do Google Maps; tocar abre a 1ª opção no Maps. */
@@ -26,7 +27,7 @@ export function OptionsMap({ places, home }: { places: Place[]; home?: Pick<Home
   const me = home ? `&markers=${encodeURIComponent(`size:small|color:0x7c5cff|${home.lat},${home.lng}`)}` : ''
   const src = `https://maps.googleapis.com/maps/api/staticmap?size=600x260&scale=2&language=pt-BR&${STYLE}&${marks}${me}&key=${KEY}`
   return (
-    <a href={pts[0].mapsUrl} target="_blank" rel="noreferrer" className="mx-5 mt-4 block overflow-hidden rounded-[22px] border border-line">
+    <a href={mapsUrlOf(pts[0].id, pts[0].name, pts[0].hood, pts[0])} target="_blank" rel="noreferrer" className="mx-5 mt-4 block overflow-hidden rounded-[22px] border border-line">
       <img src={src} alt={`Mapa com ${pts.length} opções numeradas${home ? ' e a sua região' : ''}`} loading="lazy" referrerPolicy="strict-origin-when-cross-origin" className="h-[150px] w-full object-cover" />
       <p className="flex items-center justify-between bg-surface px-3 py-2 text-[11px] text-faint">
         <span>Números = opções{home ? ' · roxo = sua região' : ''}</span><span>Google Maps</span>

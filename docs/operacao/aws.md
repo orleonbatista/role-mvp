@@ -23,20 +23,17 @@ EOF
 **Resultado:** o status fica nos check-runs do commit; o log completo em
 `s3://role-tfstate-160767497099/ci/latest-<stack>.log` (e um por execução).
 
-## Estado atual (05/12): ambiente `test` destruído
+## Histórico do ambiente `test`
 
-`destroy` rodado pelo pipeline em 05/12 com snapshot final do banco **`role-test-final-20261205`** (dados migrados
-do PC + uso de 04/12). Continuam de pé: bootstrap (estado, OIDC `role-deploy`, alarmes e orçamentos), parâmetros
-`/role/test/state/*`, `/role/test/secrets/*` e o snapshot. O app no GitHub Pages fica sem backend até subir de novo
-(o `config/llm.json` ainda aponta pro CloudFront antigo).
-
-Subir de novo com os dados: dispatch `apply` com `extra: "-var restore_snapshot_id=role-test-final-20261205"`
-→ `migrate` não precisa (o usuário `role_app` vem no snapshot) → atualizar `config/llm.json` com a URL nova do
-CloudFront (o domínio muda) → incluir o domínio novo na chave do Places e no cliente OAuth do Google.
+- 05/12 03:00: `destroy` com snapshot final `role-test-final-20261205`.
+- 05/12 13:14: `apply` restaurando o snapshot (`-var restore_snapshot_id=role-test-final-20261205`): banco volta
+  com os dados; **fotos não** (o bucket de mídia é recriado vazio; reimportar com o dump do PC). Endereço novo:
+  `https://dzacfh7xoiyv3.cloudfront.net` (o domínio do CloudFront muda a cada recriação: atualizar
+  `config/llm.json` e liberar o domínio na chave do Places e no cliente OAuth do Google).
 
 ## Backend (Lambda da API)
 
-App: `https://dhobhlttkxyfi.cloudfront.net/` (publicado pelo job `aws` do [`pages.yml`](../../.github/workflows/pages.yml)
+App: `https://dzacfh7xoiyv3.cloudfront.net/` (publicado pelo job `aws` do [`pages.yml`](../../.github/workflows/pages.yml)
 a cada push na `main`; usa a API na mesma origem, `/gw`). O GitHub Pages continua no ar apontando pro mesmo
 backend ([`config/llm.json`](../../config/llm.json)). O CI monta
 o pacote (`apps/api`: `npm ci && node build.mjs` → `dist/lambda-api`) antes do terraform.

@@ -32,6 +32,7 @@ import type { Place } from '../lib/types'
 import { ease, item, list } from '../ui/motion'
 import { usePlace } from '../lib/api'
 import { placeById } from '../data/seeds/places'
+import { mapsUrlOf } from '../lib/places'
 import { KIND_LABEL, VERDICT_LABEL, nicheLabel, occasionLabel, priceLabel, timeAgo, vibeLabel } from '../lib/labels'
 
 export function PlacePage() {
@@ -190,7 +191,8 @@ export function PlacePage() {
             {google && (
               <>
                 {place.mapsUrl && (
-                  <a href={place.mapsUrl} target="_blank" rel="noreferrer" onClick={() => track('maps_open', { id: place.id })}
+                  // recalculado (não o salvo): lugares guardados antes da correção têm o link que abria só "São Paulo"
+                  <a href={mapsUrlOf(place.id, place.name, place.hood, place)} target="_blank" rel="noreferrer" onClick={() => track('maps_open', { id: place.id })}
                     className="mt-2 inline-flex w-fit items-center gap-2 rounded-full bg-white/[0.06] px-4 py-2 text-[13px] text-ink hover:bg-white/[0.1]">
                     <MapPin size={14} className="text-accent" />Abrir no Google Maps
                   </a>

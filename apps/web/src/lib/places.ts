@@ -65,10 +65,16 @@ const NICHE_BY_TYPE: [RegExp, Niche][] = [
   [/live_music|concert|jazz/, 'jazz'],
   [/park|garden|rooftop|beach/, 'ao-ar-livre'],
 ]
-/** link pro Google Maps sem custo: pelo place_id (lugar do Google) ou pela busca nome + bairro (lugar do OSM) */
-export const mapsUrlOf = (id: string, name = '', hood = '') => id.startsWith('g-')
-  ? `https://www.google.com/maps/place/?q=place_id:${encodeURIComponent(id.replace(/^g-/, ''))}`
-  : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${name} ${hood} São Paulo`)}`
+/** link pro Google Maps sem custo (Maps URLs). Lugar do Google: busca pelo nome com o place_id, que é o que fixa o
+ *  lugar certo; o formato /maps/place/?q=place_id:… não é suportado e abria só "São Paulo". Sem place_id: coordenada,
+ *  se houver; senão nome + bairro */
+export const mapsUrlOf = (id: string, name = '', hood = '', at?: { lat?: number; lng?: number }) => {
+  const base = 'https://www.google.com/maps/search/?api=1&query='
+  const text = [name, hood, 'São Paulo'].filter(Boolean).join(', ')
+  if (id.startsWith('g-')) return `${base}${encodeURIComponent(name || text)}&query_place_id=${encodeURIComponent(id.slice(2))}`
+  if (at?.lat !== undefined && at?.lng !== undefined) return `${base}${at.lat.toFixed(6)},${at.lng.toFixed(6)}`
+  return `${base}${encodeURIComponent(text)}`
+}
 const hueOf = (s: string) => [...s].reduce((a, c) => a + c.charCodeAt(0) * 31, 0) % 360
 
 function hoodOf(g: GPlace) {
@@ -144,7 +150,8 @@ export function toPlace(g: GPlace, query = ''): Place {
     address: g.shortFormattedAddress ?? g.formattedAddress ?? '', hours: 'Ver horário no Google Maps', tags: [], privateSpace: false,
     periods: [{ days: [0, 1, 2, 3, 4, 5, 6], open: 0, close: 24 }],
     // resultado do Google nunca chega curado: só vira curado quando alguém confirma no "Indicar" (e o servidor aceita)
-    source: 'google', curation: 'base', mapsUrl: mapsUrlOf(g.id), lat: g.location?.latitude, lng: g.location?.longitude,
+    // g.id vem sem o prefixo g-: antes caía na busca por nome vazio e o Maps abria só "São Paulo"
+    source: 'google', curation: 'base', mapsUrl: mapsUrlOf(`g-${g.id}`, g.displayName?.text ?? '', hoodOf(g)), lat: g.location?.latitude, lng: g.location?.longitude,
     ...(g.photos?.[0] ? { photo: { name: g.photos[0].name, by: g.photos[0].authorAttributions?.[0]?.displayName }, photos: g.photos.slice(0, 6).map((x) => ({ name: x.name, by: x.authorAttributions?.[0]?.displayName })) } : {}),
   }
 }
@@ -210,7 +217,7 @@ export function fromSnap(s: unknown): Place | null {
     id, name: String(name).slice(0, 80), kind: k, hood: String(hood).slice(0, 40), niches: arr(niches, 3) as Niche[],
     vibes: arr(vibes, 2) as Vibe[], occasions: occ.length ? occ : ['amigos'], price: Number(price) || 0, capacity: 40, rating: 8, ratingCount: 0,
     hue: hueOf(id), tagline: base ? (k === 'restaurante' ? 'Restaurante' : k === 'balada' ? 'Balada' : 'Bar') : 'Sugerido pela comunidade', description: '', highlights: [], address: String(hood).slice(0, 40), hours: 'Ver horário no Google Maps',
-    tags: [], privateSpace: false, periods, source: id.startsWith('o-') ? 'osm' : 'google', mapsUrl: mapsUrlOf(id, String(name), String(hood)),
+    tags: [], privateSpace: false, periods, source: id.startsWith('o-') ? 'osm' : 'google', mapsUrl: mapsUrlOf(id, String(name), String(hood), info && typeof info === 'object' ? { lat: info.la, lng: info.lo } : undefined),
     ...(base ? { curation: 'base' as const } : {}),
     ...(info && typeof info === 'object' ? { shared: info, ...(Number.isFinite(info.la) && Number.isFinite(info.lo) ? { lat: info.la, lng: info.lo } : {}) } : {}),
   }

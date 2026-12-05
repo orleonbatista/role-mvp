@@ -120,7 +120,7 @@ function PlacesReview({ enabled }: { enabled: boolean }) {
               <div className="mt-3 flex items-center gap-2">
                 <Button variant="soft" className="h-10 px-4 text-xs" disabled={act.isPending} onClick={() => act.mutate({ id, status: 'recusado' })}>Recusar</Button>
                 <Button className="h-10 px-4 text-xs" disabled={act.isPending} onClick={() => act.mutate({ id, status: 'ok' })}>Liberar</Button>
-                <a href={mapsUrlOf(id)} target="_blank" rel="noreferrer" className="ml-auto text-[12px] text-mute underline-offset-4 hover:underline">ver no Maps</a>
+                <a href={mapsUrlOf(id, name, hood)} target="_blank" rel="noreferrer" className="ml-auto text-[12px] text-mute underline-offset-4 hover:underline">ver no Maps</a>
               </div>
             </div>
           )
