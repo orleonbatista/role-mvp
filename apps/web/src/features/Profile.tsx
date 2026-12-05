@@ -19,6 +19,7 @@ import { useDiary, useProfile, useSaveProfile, useSync } from '../lib/api'
 import { placeIcon } from '../ui/placeIcon'
 import { NICHES, VERDICT_LABEL, nicheLabel, timeAgo, vibeLabel } from '../lib/labels'
 import { resetAll } from '../db/db'
+import { MyCurator } from './Curator'
 
 export function ProfilePage() {
   const nav = useNavigate()
@@ -63,9 +64,10 @@ export function ProfilePage() {
 
         <div className="mt-6 grid grid-cols-3 divide-x divide-line rounded-[22px] border border-line bg-surface/60 py-4 text-center">
           {[{ k: 'rolês avaliados', v: diary.filter((d) => d.went).length }, { k: 'pedidos', v: requests.length }, { k: 'reputação', v: rep }].map((s) => (
-            <div key={s.k}>
+            // min-w-0 + quebra de linha: "ROLÊS AVALIADOS" em caixa alta não cabia num terço da tela de celular
+            <div key={s.k} className="min-w-0 px-1.5">
               <AnimatedNumber value={s.v} className="font-serif text-3xl leading-none" />
-              <p className="mt-1 text-[11px] uppercase tracking-[0.12em] text-mute">{s.k}</p>
+              <p className="mt-1 text-balance text-[10px] uppercase leading-tight tracking-[0.08em] text-mute [overflow-wrap:anywhere]">{s.k}</p>
             </div>
           ))}
         </div>
@@ -83,6 +85,11 @@ export function ProfilePage() {
           }} />
         </section>
       )}
+
+      <section className="mt-8">
+        <SectionTitle aside={<span className="text-xs text-faint">sobe com o que a comunidade aceita</span>}>Nível de curador</SectionTitle>
+        <div className="px-5"><MyCurator /></div>
+      </section>
 
       <section className="mt-8">
         <SectionTitle>Suas listas</SectionTitle>

@@ -15,6 +15,7 @@ import { track } from '../lib/track'
 import type { Place } from '../lib/types'
 import { appInviteUrl } from '../lib/share'
 import { useEffect } from 'react'
+import { CuratorCard, LevelChip } from './Curator'
 
 /* Rede social do rolê: amigos (pedido → aceite), feed com o que os amigos avaliaram/fecharam/listaram,
    perfil público, listas de curadoria e ranking de curadores. Tudo no servidor; sem conexão, a tela avisa. */
@@ -24,7 +25,7 @@ const PersonRow = ({ p, right }: { p: PersonCard; right?: React.ReactNode }) => 
   <div className="flex items-center gap-3 px-4 py-3">
     <Link to={`/u/${p.pid}`} className="flex min-w-0 flex-1 items-center gap-3">
       <Avatar name={p.name} hue={p.hue} size={36} src={avatarUrl(p.pid, p.photo)} />
-      <span className="min-w-0"><span className="block truncate text-[15px]">{p.name}</span><span className="text-[11px] text-mute">{p.handle ? `${p.handle} · ` : ''}{p.reputation.level} · {p.reputation.points} pts</span></span>
+      <span className="min-w-0"><span className="block truncate text-[15px]">{p.name}</span><span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-[11px] text-mute"><span className="truncate">{p.handle ? `${p.handle} · ` : ''}{p.reputation.level} · {p.reputation.points} pts</span><LevelChip c={p.curator} /></span></span>
     </Link>
     {right}
   </div>
@@ -151,6 +152,7 @@ export function PersonPage() {
             <Tag tone={levelTone(p.reputation)}><Award size={11} className="mr-1" />{p.reputation.level} · {p.reputation.points} pts</Tag>
             {p.niches.slice(0, 3).map((n) => <Tag key={n}>{nicheLabel(n as never)}</Tag>)}
           </div>
+          {p.curator && p.curator.xp > 0 && <div className="mt-5"><CuratorCard c={p.curator} mine={p.me} /></div>}
           {!p.me && (
             <div className="mt-5 flex gap-2">
               {p.relation === 'nenhuma' && <button onClick={() => act('add')} className="flex h-11 flex-1 items-center justify-center gap-2 rounded-full bg-accent text-[14px] font-medium text-accent-ink"><UserPlus size={16} />Adicionar amigo</button>}

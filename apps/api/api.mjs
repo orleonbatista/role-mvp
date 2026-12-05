@@ -5,6 +5,7 @@
 import { openDb } from './db.mjs'
 import { makeBlob } from './blob.mjs'
 import { track } from './pending.mjs'
+import { curatorProfile } from './curator.mjs'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -647,6 +648,27 @@ function reputationOf(dev) {
   const level = points >= 300 ? 'curador ouro' : points >= 120 ? 'curador prata' : points >= 40 ? 'curador bronze' : points > 0 ? 'iniciante' : 'novo'
   return { points, level, reviews, photos, closed, created, voted }
 }
+
+/** curadoria de alguém: nível e badges a partir do que foi aceito (curator.mjs) */
+export function curatorOf(dev) {
+  const at = []
+  const hoods = new Set(), niches = new Map()
+  const bump = (list) => { for (const n of Array.isArray(list) ? list : []) niches.set(n, (niches.get(n) ?? 0) + 1) }
+  const places = db.prepare("SELECT snap, at FROM places WHERE device = ? AND status = 'ok'").all(dev)
+  for (const p of places) { const sp = parse(p.snap) ?? []; if (sp[3]) hoods.add(sp[3]); bump(sp[4]); at.push(p.at) }
+  const reviews = db.prepare("SELECT place, at FROM reviews WHERE device = ? AND status = 'ok'").all(dev)
+  for (const r of reviews) { bump(parse(r.place ?? 'null')?.[4]); at.push(r.at) }
+  const recur = db.prepare('SELECT at FROM curation_log WHERE device = ?').all(dev)
+  const photos = db.prepare("SELECT at FROM place_photos WHERE device = ? AND status = 'ok'").all(dev)
+  const events = db.prepare("SELECT at FROM submissions WHERE device = ? AND status = 'aprovado'").all(dev)
+  for (const x of [...recur, ...photos, ...events]) at.push(x.at)
+  const nums = at.map(Number).filter(Number.isFinite)
+  return curatorProfile({
+    places: places.length, reviews: reviews.length, recur: recur.length, photos: photos.length, events: events.length,
+    hoods, niches, months: new Set(nums.map((t) => new Date(t - 3 * 3600_000).toISOString().slice(0, 7))), first: nums.length ? Math.min(...nums) : undefined,
+  })
+}
+const curatorChip = (dev) => { const c = curatorOf(dev); return { level: c.level.n, name: c.level.name, xp: c.xp, badges: c.earned } }
 
 /** quem participa de um pedido: autor + quem votou, marcou horário, confirmou presença ou mandou recado */
 function participantsOf(requestId) {
@@ -1314,7 +1336,7 @@ export function handleApi(method, path, req, body) {
       const p = parse(u.data) ?? {}
       if (u.device === device || (device && isBlocked(device, u.device))) continue
       const rep = reputationOf(u.device)
-      out.push({ pid: pseudo(u.device), handle: u.handle ? `@${u.handle}` : null, photo: avatarVersion(u.device), name: p.name ?? 'Alguém', hue: p.hue ?? 200, hood: u.hood, reputation: rep, relation: device ? relation(device, u.device) : 'nenhuma' })
+      out.push({ pid: pseudo(u.device), handle: u.handle ? `@${u.handle}` : null, photo: avatarVersion(u.device), name: p.name ?? 'Alguém', hue: p.hue ?? 200, hood: u.hood, reputation: rep, curator: curatorChip(u.device), relation: device ? relation(device, u.device) : 'nenhuma' })
       if (out.length >= 20) break
     }
     return ok(out)
@@ -1329,6 +1351,7 @@ export function handleApi(method, path, req, body) {
     return ok({
       pid: m[1], handle: handleOf(dev), name: p.name ?? 'Alguém', hue: p.hue ?? 200, hood: u?.hood ?? null, niches: p.niches ?? [], me: dev === device, relation: rel,
       reputation: reputationOf(dev),
+      curator: curatorOf(dev),
       reviews: db.prepare("SELECT place_id, verdict, note, place, at FROM reviews WHERE device = ? AND status = 'ok' ORDER BY at DESC LIMIT 12").all(dev)
         .map((r) => ({ placeId: r.place_id, verdict: r.verdict, note: r.note, name: parse(r.place ?? 'null')?.[1] ?? null, at: r.at })),
       lists: db.prepare('SELECT id, title, places, updated_at FROM lists WHERE device = ? AND (public = 1 OR ?) ORDER BY updated_at DESC').all(dev, friends ? 1 : 0)
@@ -1505,6 +1528,18 @@ export function handleApi(method, path, req, body) {
     return ok({ ok: true })
   }
   // ranking de curadores (geral ou por bairro)
+  // curadoria: a minha (com badges e progresso) e o ranking de quem cura (só quem tem XP)
+  if (method === 'GET' && path === '/api/curator/me') {
+    if (!RE.device.test(device)) return bad('device')
+    return ok(curatorOf(device))
+  }
+  if (method === 'GET' && path === '/api/curators') {
+    const users = db.prepare('SELECT device, data, hood FROM users WHERE consent_at > 0').all()
+    const out = users.map((u) => { const p = parse(u.data) ?? {}; return { pid: pseudo(u.device), name: p.name ?? 'Alguém', hue: p.hue ?? 200, hood: u.hood, handle: handleOf(u.device), photo: avatarVersion(u.device), curator: curatorChip(u.device), me: u.device === device } })
+      .filter((x) => x.curator.xp > 0 && !/^E2E/.test(x.name) && !(device && isBlocked(device, deviceOfPseudo(x.pid))))
+      .sort((a, b) => b.curator.xp - a.curator.xp).slice(0, 30)
+    return ok(out)
+  }
   if (method === 'GET' && path === '/api/ranking') {
     const hood = str(new URL(req.url, 'http://x').searchParams.get('hood') ?? '', 40)
     const users = db.prepare('SELECT device, data, hood FROM users WHERE consent_at > 0' + (hood ? ' AND hood = ?' : '')).all(...(hood ? [hood] : []))
@@ -1512,8 +1547,9 @@ export function handleApi(method, path, req, body) {
     const scope = new URL(req.url, 'http://x').searchParams.get('scope') === 'geral' ? 'geral' : 'amigos'
     const circle = scope === 'amigos' ? new Set([device, ...db.prepare("SELECT a, b FROM friendships WHERE (a = ? OR b = ?) AND status = 'amigos'").all(device, device).map((r) => (r.a === device ? r.b : r.a))]) : null
     const out = users.filter((u) => !circle || circle.has(u.device))
-      .map((u) => { const p = parse(u.data) ?? {}; return { pid: pseudo(u.device), name: p.name ?? 'Alguém', hue: p.hue ?? 200, hood: u.hood, handle: handleOf(u.device), photo: avatarVersion(u.device), reputation: reputationOf(u.device), me: u.device === device } })
-      .filter((x) => !/^E2E/.test(x.name)) // geral: todo mundo com cadastro, mesmo sem pontos (antes só quem já pontuou).sort((a, b) => b.reputation.points - a.reputation.points).slice(0, 100)
+      .map((u) => { const p = parse(u.data) ?? {}; return { pid: pseudo(u.device), name: p.name ?? 'Alguém', hue: p.hue ?? 200, hood: u.hood, handle: handleOf(u.device), photo: avatarVersion(u.device), reputation: reputationOf(u.device), curator: curatorChip(u.device), me: u.device === device } })
+      // geral: todo mundo com cadastro, mesmo sem pontos (o sort/slice estava dentro deste comentário e não rodava)
+      .filter((x) => !/^E2E/.test(x.name)).sort((a, b) => b.reputation.points - a.reputation.points).slice(0, 100)
     return ok(out)
   }
   // turma pública ou privada (privada: só entra quem recebe o link de uma votação; pública: aparece no perfil dos membros e qualquer um entra)

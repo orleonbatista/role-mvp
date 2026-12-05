@@ -61,6 +61,7 @@ const JoinTurmaPage = lazy(() => retryImport(() => import('../features/Turmas').
 const AppInvitePage = lazy(() => retryImport(() => import('../features/Social').then((m) => ({ default: m.AppInvitePage }))))
 const BringPage = lazy(() => retryImport(() => import('../features/Ferramentas').then((m) => ({ default: m.BringPage }))))
 const CuratedPage = lazy(() => retryImport(() => import('../features/Curated')))
+const CuratorsPage = lazy(() => retryImport(() => import('../features/Curator').then((m) => ({ default: m.CuratorsPage }))))
 const SocialPage = lazy(() => retryImport(() => import('../features/Social').then((m) => ({ default: m.SocialPage }))))
 const PersonPage = lazy(() => retryImport(() => import('../features/Social').then((m) => ({ default: m.PersonPage }))))
 const InboxPage = lazy(() => retryImport(() => import('../features/Inbox').then((m) => ({ default: m.InboxPage }))))
@@ -128,7 +129,7 @@ export function App() {
                     ['/onboarding', <Onboarding />], ['/novo', <NewRequest />], ['/pedido/:id', <Results />], ['/r/:id', <VotePage />],
                     ['/lugar/:id', <PlacePage />], ['/avaliar/:id', <ReviewPage />], ['/perfil', <ProfilePage />], ['/testes', <TestesPage />],
                     ['/s/:id', <SuggestPage />], ['/i/:id', <ImportSuggestion />],
-                    ['/e/:id', <EventInvite />], ['/divulgar', <DivulgarPage />], ['/c/:id', <ImportSubmission />], ['/p/:handle', <CreatorPage />], ['/indicar', <IndicarPage />], ['/fundador', <FundadorPage />], ['/privacidade', <PrivacidadePage />], ['/turmas', <TurmasPage />], ['/t/:token', <JoinTurmaPage />], ['/a/:token', <AppInvitePage />], ['/l/:id', <BringPage />], ['/buscar', <QuickSearch />], ['/curados', <CuratedPage />], ['/amigos', <SocialPage />], ['/u/:pid', <PersonPage />], ['/lista/:id', <ListPage />], ['/notificacoes', <InboxPage />], ['/ferramentas', <FerramentasPage />],
+                    ['/e/:id', <EventInvite />], ['/divulgar', <DivulgarPage />], ['/c/:id', <ImportSubmission />], ['/p/:handle', <CreatorPage />], ['/indicar', <IndicarPage />], ['/fundador', <FundadorPage />], ['/privacidade', <PrivacidadePage />], ['/turmas', <TurmasPage />], ['/t/:token', <JoinTurmaPage />], ['/a/:token', <AppInvitePage />], ['/l/:id', <BringPage />], ['/buscar', <QuickSearch />], ['/curados', <CuratedPage />], ['/curadores', <CuratorsPage />], ['/amigos', <SocialPage />], ['/u/:pid', <PersonPage />], ['/lista/:id', <ListPage />], ['/notificacoes', <InboxPage />], ['/ferramentas', <FerramentasPage />],
                   ].map(([path, el]) => (
                     <Route key={path as string} path={path as string} element={<RouteError><Suspense fallback={<Fallback />}>{el}</Suspense></RouteError>} />
                   ))}

@@ -496,8 +496,17 @@ export interface InboxItem { id: string; kind: string; title: string; body: stri
 export const inbox = () => call<{ unread: number; items: InboxItem[] }>('GET', '/api/inbox', undefined, { timeout: 5000 })
 export const inboxRead = (id?: string) => call('POST', '/api/inbox/read', id ? { id } : {}).then(Boolean)
 export interface Rep { points: number; level: string; reviews: number; photos: number; closed: number }
-export interface PersonCard { pid: string; handle?: string | null; photo?: number | null; name: string; hue: number; reputation: Rep }
-export interface PersonPage { pid: string; handle?: string | null; photo?: number | null; requests?: { id: string; text: string; decided: boolean; place: string | null; time: string | null; at: number }[]; name: string; hue: number; hood: string | null; niches: string[]; me: boolean; relation: 'nenhuma' | 'enviado' | 'recebido' | 'amigos'; reputation: Rep
+export interface PersonCard { pid: string; handle?: string | null; photo?: number | null; name: string; hue: number; reputation: Rep; curator?: CuratorChip }
+/** curadoria (servidor, curator.mjs): nível por XP e badges a partir do que a comunidade aceitou */
+export interface CuratorChip { level: number; name: string; xp: number; badges: number }
+export interface CuratorBadge { id: string; name: string; desc: string; icon: string; cur: number; goal: number; earned: boolean; niche?: string }
+export interface CuratorProfile {
+  xp: number; level: { n: number; name: string; min: number }; next: { n: number; name: string; min: number; missing: number } | null
+  progress: number; counts: { places: number; events: number; recur: number; reviews: number; photos: number }; badges: CuratorBadge[]; earned: number
+}
+export const myCurator = () => call<CuratorProfile>('GET', '/api/curator/me', undefined, { timeout: 5000 })
+export const curators = () => call<(PersonCard & { hood: string | null; me: boolean; curator: CuratorChip })[]>('GET', '/api/curators', undefined, { timeout: 6000 })
+export interface PersonPage { pid: string; handle?: string | null; photo?: number | null; requests?: { id: string; text: string; decided: boolean; place: string | null; time: string | null; at: number }[]; name: string; hue: number; hood: string | null; niches: string[]; me: boolean; relation: 'nenhuma' | 'enviado' | 'recebido' | 'amigos'; reputation: Rep; curator?: CuratorProfile
   reviews: { placeId: string; verdict: string; note: string; name: string | null; at: number }[]; lists: { id: string; title: string; places: unknown[]; updatedAt: number }[]; friendsCount: number; groups?: { id: string; name: string; members: number; member: boolean }[] }
 export type FeedItem = { kind: 'review'; who: PersonCard; placeId: string; placeName: string | null; verdict: string; note: string; at: number }
   | { kind: 'list'; who: PersonCard; listId: string; title: string; count: number; at: number }
