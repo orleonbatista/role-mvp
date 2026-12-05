@@ -1,5 +1,6 @@
 import type { Criteria, Occasion, Tag } from '../lib/types'
 import { pickBody, type PickFact, ALL, NICHES, OCCS, TAGS, VIBES, askBody, ollamaBody, type PlaceFact } from './llmPrompt'
+import { gazetteerHit } from './gazetteer'
 
 /**
  * IA híbrida OPCIONAL: um LLM extrai critérios estruturados do texto; o ranking continua
@@ -100,7 +101,7 @@ const TAG_GUARD: Record<Tag, RegExp> = {
   sertanejo: /sertanej|modao|moda de viola/, 'open-bar': /open ?bar|bebida liberada|open/,
 }
 
-export interface LLMRaw { ocasiao?: { valor: string; trecho: string }; pessoas?: { valor: number; trecho: string }; orcamento?: { valor: number; trecho: string }; itens?: { valor: string; trecho: string }[] }
+export interface LLMRaw { local?: { valor: string; trecho: string }; ocasiao?: { valor: string; trecho: string }; pessoas?: { valor: number; trecho: string }; orcamento?: { valor: number; trecho: string }; itens?: { valor: string; trecho: string }[] }
 
 /** pergunta ao LLM disponível (dev direto ou gateway); null se não houver nenhum */
 export async function askLLM(text: string, signal?: AbortSignal): Promise<{ raw: LLMRaw; model: string; via: string } | null> {
@@ -145,8 +146,14 @@ export async function refineWithLLM(text: string, base: Criteria): Promise<Crite
     // as regras já leram número em dígito ou por extenso ("para duas pessoas"): vale o delas; 4 é o padrão sem número
     const groupSize = base.groupSize !== 4 ? base.groupSize
       : people ?? (occasion === 'date' ? 2 : occasion === 'solo' ? 1 : base.groupSize)
+    // local: as regras acham bairro/estação/cidade conhecidos; o que escapar delas ("perto do Sesc Belenzinho",
+    // "na Vila Ré") a IA devolve ancorado no texto e o app geocodifica. "perto de mim" não conta.
+    const loc = String(out.local?.valor ?? '').trim().slice(0, 60)
+    const where = !base.hood && !base.where && loc.length >= 3 && grounded(text, out.local?.trecho) && !/\b(mim|casa|aqui|daqui)\b/i.test(loc)
+      ? (gazetteerHit(` ${norm(loc).replace(/[^a-z0-9]+/g, ' ').trim()} `.replace(/^ /, ' no ')) ?? loc) : undefined
     return {
       ...base,
+      ...(where ? { where } : {}),
       occasion,
       groupSize,
       budget: base.budget ?? budget,

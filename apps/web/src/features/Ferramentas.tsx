@@ -36,11 +36,29 @@ export function FerramentasPage() {
   const [open, setOpen] = useState<Tool | null>(null)
   const nav = useNavigate()
   const close = () => setOpen(null)
+  const me = useProfile().data
+  const parties = useQuery({ queryKey: ['party', 'mine'], queryFn: myParties, enabled: !!me?.onboarded })
   return (
     <Page>
       <TopBar title="Ferramentas" />
       <div className="px-5 pb-16">
         <p className="mb-4 text-[14px] text-mute">Pra qualquer rolê, mesmo sem votação nem turma.</p>
+        {!!parties.data?.length && (
+          <section className="mb-5">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-mute">Seus convites</p>
+            <ul className="mt-2 grid gap-1.5">
+              {parties.data.slice(0, 5).map((x) => (
+                <li key={x.id}>
+                  <Link to={`/k/${x.id}`} className="flex items-center gap-3 rounded-[18px] border border-line bg-surface px-4 py-3">
+                    <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent/15 text-accent"><Image size={16} /></span>
+                    <span className="min-w-0 flex-1"><span className="block truncate text-[15px]">{x.title}</span><span className="block truncate text-[12px] text-mute">{[x.when, x.where].filter(Boolean).join(' · ') || 'Lista de presença'}</span></span>
+                    <span className="shrink-0 text-[13px] text-accent">{x.going} {x.going === 1 ? 'vai' : 'vão'}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         <div className="grid grid-cols-2 gap-2">
           {TOOLS.map((t) => (
             <button key={t.id} onClick={() => { setOpen(t.id); track('tool_open', { tool: t.id }) }} className="flex min-h-[124px] flex-col items-start rounded-[22px] border border-line bg-surface p-4 text-left">

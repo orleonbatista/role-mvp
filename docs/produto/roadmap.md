@@ -87,7 +87,31 @@ Próximo marco da fase A: teste com 3 turmas reais por 2 semanas medindo taxa de
 
 ---
 
-## Backlog priorizado (próximas entregas)
+## Pendências em 05/12/2026 (estado real do código)
+
+O backend saiu do PC (AWS: Lambda + Postgres + S3 + CloudFront), Web Push, editar/apagar, níveis de curador e
+convite com lista de presença já estão no ar. O que falta:
+
+| # | Item | Depende de |
+|---|---|---|
+| 1 | Recrutar 5–10 curadores fundadores e curar 50 lugares em 2–3 bairros | Pessoas (Orleon) |
+| 2 | Rodada de teste com 3–5 grupos reais + leitura das métricas | Item 1 |
+| 3 | Domínio próprio (link curto, preview do WhatsApp com marca, captura de link pelo app instalado) | Comprar domínio |
+| 4 | Concorrência reservada das Lambdas | Aumento de cota da AWS (case 179638877900623) |
+| 5 | Fallback de IA Groq/OpenRouter | Chaves criadas pelo Orleon |
+| 6 | Login leve (link mágico/OTP) além do Google | Provedor de e-mail/SMS (conta) |
+| 7 | Painel da casa: responder pedidos de grupo como lead; reserva em grupo de verdade (hoje é fake door) | Item 2 (validar demanda) |
+| 8 | Cadastro rico pela IA (rascunho da IA nos lugares perto de quem se cadastra) | — |
+| 9 | Custo do Google por SKU no painel `/testes` (o servidor já conta em `google_usage`) | — |
+| 10 | Prioridade de foto (casa/comunidade → Instagram → Google → ícone) e sugestões do Google no `/indicar` | — |
+| 11 | Integrações PWA sem conta: Threads/X, Telegram, TikTok na ficha e para indicar, grupo do WhatsApp na turma, trilha do Spotify | — |
+| 12 | Integrações com conta: Google Wallet, Apple Wallet, Splitwise, Reels | Contas de emissor/desenvolvedor (Orleon) |
+| 13 | App nativo (compartilhar para o app, check-in, widgets, Story com adesivo…) | Contas Apple/Google Play |
+| 14 | Teste em iPhone físico (notch, Uber/Waze/.ics) | Aparelho |
+| 15 | Moderação: ocultar sem depender de 3 denúncias/admin; regras públicas | — |
+| 16 | Stack de produção separada da de teste (lá o Google só pode guardar place_id e lat/lng) | Decisão de lançamento |
+
+## Backlog priorizado (histórico, até 27/11)
 
 | # | Item | Fase | Esforço |
 |---|---|---|---|

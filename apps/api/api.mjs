@@ -732,7 +732,8 @@ export function similarExamples(text, k = 3) {
     const inter = o.filter((w) => t.has(w)).length
     return { r, s: inter / (t.size + o.length - inter) + (r.corrected ? 0.1 : 0) }
   }).filter((x) => x.s >= 0.25 && normTxt(x.r.text).trim() !== normTxt(text).trim()).sort((a, b) => b.s - a.s).slice(0, k)
-    .map(({ r }) => [r.text, parse(r.final)]).filter(([, f]) => validEx(f))
+    // exemplo sem "local" (anterior ao campo) ensinaria a IA a ignorar o bairro: fica de fora
+    .map(({ r }) => [r.text, parse(r.final)]).filter(([, f]) => validEx(f) && f.local && typeof f.local.valor === 'string')
 }
 
 /* ---------- avisos (o server.mjs pluga o envio em hooks.notify) ---------- */

@@ -6,6 +6,7 @@ import type {
 } from '../lib/types'
 import { confidenceOf, introFor, parseRequest, rank, timeOptions, toExample, unmetFor } from './ranker'
 import { pickWithLLM, refineWithLLM } from './llm'
+import { geocodeQuery, isGazetteer } from './gazetteer'
 import type { PickFact } from './llmPrompt'
 import { people } from './seeds/people'
 import { isCurated, placeById, places } from './seeds/places'
@@ -61,10 +62,13 @@ async function resolveWhere(c: Criteria) {
   const key = q.toLowerCase()
   if (!whereCache.has(key)) {
     // Google primeiro (acerta estação/metrô); sem Google ou sem resultado, OpenStreetMap pelo servidor
-    const g = await Promise.race([
-      geocodeWhere(q).then((x) => x ?? remote.geoSearch(`${q} São Paulo`)).catch(() => null),
+    // bairro/cidade da lista: geocode com "São Paulo - SP" (ou só o estado, pra cidade) e o nome fica o nosso
+    const gz = isGazetteer(q)
+    const g0 = await Promise.race([
+      geocodeWhere(gz ? geocodeQuery(q) : q).then((x) => x ?? remote.geoSearch(gz ? geocodeQuery(q) : `${q} São Paulo`)).catch(() => null),
       delay(6000).then(() => null),
     ])
+    const g = g0 && gz ? { ...g0, name: q } : g0
     const kind = /^esta[cç][aã]o\b/i.test(q) ? 'Estação ' : /^metr[oô]\b/i.test(q) ? 'Metrô ' : ''
     whereCache.set(key, g ? { name: kind && !g.name.toLowerCase().startsWith(kind.trim().toLowerCase()) ? kind + g.name : g.name, at: [g.lat, g.lng] } : null)
   }

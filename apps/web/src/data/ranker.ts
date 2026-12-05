@@ -1,5 +1,6 @@
 import type { Criteria, Niche, Occasion, Place, Profile, Ranked, Tag, Vibe, When } from '../lib/types'
 import { HOODS, nicheLabel, occasionLabel, vibeLabel } from '../lib/labels'
+import { gazetteerHit } from './gazetteer'
 import { DAY_LONG, DAY_SHORT, distanceKm, hoodCoord, isOpenAt, kmBetween } from '../lib/hours'
 
 /* "IA" local: texto livre -> critérios estruturados -> ranking explicável.
@@ -159,11 +160,16 @@ export function parseRequest(text: string): Criteria {
   const ref = whereOf(raw)
   const inRef = (k: string) => !!ref && ` ${ref} `.includes(` ${k} `)
   let hood = HOODS.find((h) => joined.includes(` ${norm(h)} `) && !inRef(norm(h)))
-  if (!hood) hood = HOOD_ALIAS.find(([a]) => joined.includes(` ${a} `) && !inRef(a))?.[1]
+  let hoodKey = hood ? norm(hood) : ''
+  if (!hood) { const a = HOOD_ALIAS.find(([k]) => joined.includes(` ${k} `) && !inRef(k)); hood = a?.[1]; hoodKey = a?.[0] ?? '' }
   // bairro conhecido citado dentro da referência ("metrô Vila Madalena") vira o próprio bairro
   if (!hood && ref) hood = HOODS.find((h) => inRef(norm(h)))
-  // referência fora dos bairros conhecidos: o app geocodifica depois
-  const where = hood ? undefined : ref
+  // bairro/cidade fora dos 12 com coordenada ("no Tatuapé", "em Guarulhos"): vira referência geocodificada.
+  // o nome mais longo vence ("Itaim Paulista" não é o Itaim Bibi; "São Miguel Paulista" não é a Paulista)
+  const gaz = gazetteerHit(` ${raw.replace(/[^a-z0-9]+/g, ' ').trim()} `)
+  if (gaz && norm(gaz).length > hoodKey.length && !HOODS.includes(gaz)) hood = undefined
+  // referência fora dos bairros conhecidos: o app geocodifica depois ("estação Tatuapé" é mais preciso que "Tatuapé")
+  const where = hood ? undefined : ref && norm(ref) !== (gaz ? norm(gaz) : '') ? ref : gaz
 
   const k = raw.match(/(?:ate|em|raio de|no maximo|max(?:imo)?|a)\s*(\d{1,2})\s*(?:km|quilometros?)\b/)
   const maxKm = k ? Math.min(30, Math.max(1, Number(k[1]))) : /minha regiao|perto de mim|perto de casa|aqui perto|perto daqui|do lado de casa/.test(raw) ? 5 : undefined
@@ -372,6 +378,7 @@ export function toExample(text: string, c: Criteria) {
     ocasiao: { valor: occ ? c.occasion : 'nenhuma', trecho: occ ?? '' },
     pessoas: { valor: ppl ? c.groupSize : 0, trecho: ppl ?? '' },
     orcamento: { valor: bud ? c.budget : 0, trecho: bud ?? '' },
+    local: (() => { const v = c.where ?? c.hood ?? ''; return v && norm(text).includes(norm(v)) ? { valor: v, trecho: v } : { valor: '', trecho: '' } })(),
     itens: itens.slice(0, 5),
   }
 }

@@ -22,15 +22,16 @@ Valores:
 - vibes: tranquilo (dá pra conversar, calmo), animado (agitado, festa), intimista (romântico, a dois), underground, descolado, raiz (simples, barato), sofisticado (chique, especial)
 - tags: vegano, samba (samba/pagode), pet (cachorro), acessivel (só cadeirante/mobilidade reduzida), karaoke, funk, sertanejo, open-bar
 - ocasiao: aniversario, date (encontro, crush, namorada), amigos (galera, parças, família), trabalho (firma, equipe, expediente), esquenta, solo (sozinho)
-- orcamento: valor máximo por pessoa em reais, só se houver número.`
+- orcamento: valor máximo por pessoa em reais, só se houver número.
+- local: onde a pessoa quer o rolê, como ela escreveu: bairro, estação, rua, ponto de referência ou cidade ("Tatuapé", "estação Brás", "perto do Allianz Parque", "Guarulhos"). Vazio se não disser ou se for "perto de mim/de casa".`
 
 export const EXAMPLES: [string, unknown][] = [
   ['quero levar minha namorada pra jantar num lugar especial, até 200 conto', {
-    ocasiao: { valor: 'date', trecho: 'minha namorada' }, pessoas: { valor: 2, trecho: 'levar minha namorada' }, orcamento: { valor: 200, trecho: 'até 200 conto' },
+    ocasiao: { valor: 'date', trecho: 'minha namorada' }, pessoas: { valor: 2, trecho: 'levar minha namorada' }, orcamento: { valor: 200, trecho: 'até 200 conto' }, local: { valor: '', trecho: '' },
     itens: [{ valor: 'gastronomia', trecho: 'jantar' }, { valor: 'sofisticado', trecho: 'lugar especial' }],
   }],
-  ['bora tomar uma com a galera depois do trampo', {
-    ocasiao: { valor: 'amigos', trecho: 'com a galera' }, pessoas: { valor: 0, trecho: '' }, orcamento: { valor: 0, trecho: '' },
+  ['bora tomar uma com a galera no tatuape depois do trampo', {
+    ocasiao: { valor: 'amigos', trecho: 'com a galera' }, pessoas: { valor: 0, trecho: '' }, orcamento: { valor: 0, trecho: '' }, local: { valor: 'Tatuapé', trecho: 'no tatuape' },
     itens: [{ valor: 'boteco', trecho: 'tomar uma' }],
   }],
 ]
@@ -41,12 +42,13 @@ export const SCHEMA = {
     ocasiao: { type: 'object', properties: { valor: { type: 'string', enum: [...OCCS, 'nenhuma'] }, trecho: { type: 'string' } }, required: ['valor', 'trecho'] },
     pessoas: { type: 'object', properties: { valor: { type: 'integer' }, trecho: { type: 'string' } }, required: ['valor', 'trecho'] },
     orcamento: { type: 'object', properties: { valor: { type: 'integer' }, trecho: { type: 'string' } }, required: ['valor', 'trecho'] },
+    local: { type: 'object', properties: { valor: { type: 'string' }, trecho: { type: 'string' } }, required: ['valor', 'trecho'] },
     itens: {
       type: 'array', maxItems: 5,
       items: { type: 'object', properties: { valor: { type: 'string', enum: ALL }, trecho: { type: 'string' } }, required: ['valor', 'trecho'] },
     },
   },
-  required: ['ocasiao', 'pessoas', 'orcamento', 'itens'],
+  required: ['ocasiao', 'pessoas', 'orcamento', 'local', 'itens'],
 }
 
 /** corpo da chamada /api/chat do Ollama para um pedido */
@@ -57,7 +59,7 @@ export function ollamaBody(model: string, text: string, extra: [string, unknown]
     stream: false,
     format: SCHEMA,
     keep_alive: '30m',
-    options: { temperature: 0, num_predict: 220, repeat_penalty: 1.15 },
+    options: { temperature: 0, num_predict: 280, repeat_penalty: 1.15 },
     messages: [
       { role: 'system', content: SYSTEM },
       ...[...EXAMPLES, ...extra].flatMap(([q, a]) => [{ role: 'user', content: q }, { role: 'assistant', content: JSON.stringify(a) }]),
