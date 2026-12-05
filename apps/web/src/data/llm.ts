@@ -101,7 +101,7 @@ const TAG_GUARD: Record<Tag, RegExp> = {
   sertanejo: /sertanej|modao|moda de viola/, 'open-bar': /open ?bar|bebida liberada|open/,
 }
 
-export interface LLMRaw { local?: { valor: string; trecho: string }; ocasiao?: { valor: string; trecho: string }; pessoas?: { valor: number; trecho: string }; orcamento?: { valor: number; trecho: string }; itens?: { valor: string; trecho: string }[] }
+export interface LLMRaw { local?: { valor: string; trecho: string; cidade?: string }; ocasiao?: { valor: string; trecho: string }; pessoas?: { valor: number; trecho: string }; orcamento?: { valor: number; trecho: string }; itens?: { valor: string; trecho: string }[] }
 
 /** pergunta ao LLM disponível (dev direto ou gateway); null se não houver nenhum */
 export async function askLLM(text: string, signal?: AbortSignal): Promise<{ raw: LLMRaw; model: string; via: string } | null> {
@@ -146,14 +146,21 @@ export async function refineWithLLM(text: string, base: Criteria): Promise<Crite
     // as regras já leram número em dígito ou por extenso ("para duas pessoas"): vale o delas; 4 é o padrão sem número
     const groupSize = base.groupSize !== 4 ? base.groupSize
       : people ?? (occasion === 'date' ? 2 : occasion === 'solo' ? 1 : base.groupSize)
-    // local: as regras acham bairro/estação/cidade conhecidos; o que escapar delas ("perto do Sesc Belenzinho",
-    // "na Vila Ré") a IA devolve ancorado no texto e o app geocodifica. "perto de mim" não conta.
+    // local: a IA é a fonte principal (entende qualquer cidade e devolve "Cidade, UF" quando dá pra saber).
+    // As regras (bairros de SP com coordenada) ficam quando o lugar é na capital e elas acharam algo, ou se a IA falhar.
     const loc = String(out.local?.valor ?? '').trim().slice(0, 60)
-    const where = !base.hood && !base.where && loc.length >= 3 && grounded(text, out.local?.trecho) && !/\b(mim|casa|aqui|daqui)\b/i.test(loc)
-      ? (gazetteerHit(` ${norm(loc).replace(/[^a-z0-9]+/g, ' ').trim()} `.replace(/^ /, ' no ')) ?? loc) : undefined
+    const cidade = String(out.local?.cidade ?? '').trim().slice(0, 60)
+    const locOk = loc.length >= 3 && grounded(text, out.local?.trecho) && !/\b(mim|casa|aqui|daqui)\b/i.test(loc)
+    let place: Partial<Criteria> = {}
+    if (locOk) {
+      const capital = !cidade || /^sao paulo\b/.test(norm(cidade))
+      const gz = gazetteerHit(` no ${norm(loc)} `)
+      if (!capital) place = { hood: undefined, where: loc, city: cidade }
+      else if (!base.hood && !base.where) place = { where: gz ?? loc, ...(cidade ? { city: cidade } : {}) }
+    }
     return {
       ...base,
-      ...(where ? { where } : {}),
+      ...place,
       occasion,
       groupSize,
       budget: base.budget ?? budget,

@@ -70,12 +70,12 @@ export async function geoReverse(lat, lng) {
 }
 
 /** texto livre ("estação Brás", "Allianz Parque") → { name, lat, lng } dentro da Grande São Paulo, ou null */
-export async function geoSearch(q) {
-  const key = `s:${q.toLowerCase()}`
+export async function geoSearch(q, near) {
+  const key = `s:${q.toLowerCase()}:${near ? near.join(',') : ''}`
   if (geoCache.has(key)) return geoCache.get(key)
-  // caixa da Grande SP (o app hoje é de São Paulo); bounded=1 não deixa achar homônimo em outro estado
-  const vb = '-47.10,-23.30,-46.25,-24.05'
-  const j = await nominatim(`search?format=jsonv2&limit=1&countrycodes=br&bounded=1&viewbox=${vb}&q=${encodeURIComponent(q)}`)
+  // Brasil inteiro; com "near" (região de quem pede) a caixa só puxa o resultado pra perto, sem excluir outra cidade
+  const vb = near ? `&viewbox=${near[1] - 0.6},${near[0] + 0.6},${near[1] + 0.6},${near[0] - 0.6}` : ''
+  const j = await nominatim(`search?format=jsonv2&limit=1&countrycodes=br${vb}&q=${encodeURIComponent(q)}`)
   const hit = Array.isArray(j) && j[0] ? { name: String(j[0].name || q).slice(0, 60), lat: round2(Number(j[0].lat)) , lng: round2(Number(j[0].lon)) } : null
   geoCache.set(key, hit)
   if (geoCache.size > 2000) geoCache.delete(geoCache.keys().next().value)

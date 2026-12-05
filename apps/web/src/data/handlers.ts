@@ -53,24 +53,37 @@ async function analyze(text: string, overrides?: Partial<Criteria>) {
   return c
 }
 
-/** referência que não é bairro conhecido (a IA ou as regras acharam "Brás", "estação Brás", "Allianz Parque"):
- *  geocodifica no servidor e vira uma região com coordenada, pra distância e busca no Google valerem dali */
+/** referência que não é bairro conhecido (a IA ou as regras acharam "Brás", "Copacabana", "Allianz Parque"):
+ *  geocodifica e vira uma região com coordenada, pra distância e busca no Google valerem dali.
+ *  Contexto da busca: a cidade que a IA deu; senão a cidade de quem pede; senão São Paulo. */
 const whereCache = new Map<string, { name: string; at: [number, number] } | null>()
+const isCapital = (city?: string) => !city || /^s[aã]o paulo\b/i.test(city.trim())
 async function resolveWhere(c: Criteria) {
+  const home = (await getProfile())?.home
+  // quem mora fora de SP e cita um nome que as regras (feitas pra SP) leram como bairro paulistano ("no Centro"):
+  // vale o bairro na cidade de quem pede
+  if (!c.city && home?.city && !isCapital(home.city) && c.hood && hoodCoord(c.hood) && !c.where) { c.where = c.hood; c.hood = undefined }
   const q = c.hood && !hoodCoord(c.hood) ? c.hood : !c.hood ? c.where : undefined
   if (!q) return
-  const key = q.toLowerCase()
+  const city = c.city || (home?.city && !isCapital(home.city) ? home.city : undefined)
+  const gz = !city && isGazetteer(q)
+  const query = city ? (city.toLowerCase().startsWith(q.toLowerCase()) ? city : `${q}, ${city}`) : gz ? geocodeQuery(q) : q
+  // viés: sem cidade explícita, a região de quem pede (ou o centro de SP); com cidade, nenhum
+  const bias = c.city ? null : home ? { lat: home.lat, lng: home.lng } : { lat: -23.55, lng: -46.63 }
+  const key = query.toLowerCase()
   if (!whereCache.has(key)) {
     // Google primeiro (acerta estação/metrô); sem Google ou sem resultado, OpenStreetMap pelo servidor
-    // bairro/cidade da lista: geocode com "São Paulo - SP" (ou só o estado, pra cidade) e o nome fica o nosso
-    const gz = isGazetteer(q)
     const g0 = await Promise.race([
-      geocodeWhere(gz ? geocodeQuery(q) : q).then((x) => x ?? remote.geoSearch(gz ? geocodeQuery(q) : `${q} São Paulo`)).catch(() => null),
+      geocodeWhere(query, bias).then((x) => x ?? remote.geoSearch(city || gz ? query : `${q}, São Paulo`, bias)).catch(() => null),
       delay(6000).then(() => null),
     ])
-    const g = g0 && gz ? { ...g0, name: q } : g0
+    // nome da região: o nosso pra bairro da lista; fora da capital leva a cidade ("Centro · Curitiba"), pra não
+    // colidir com bairro paulistano de mesmo nome já registrado com outra coordenada
+    const base = g0 ? (gz ? q : g0.name) : ''
+    const cityShort = city?.split(',')[0].trim()
+    const name0 = cityShort && !isCapital(city) && base.toLowerCase() !== cityShort.toLowerCase() ? `${base} · ${cityShort}` : base
     const kind = /^esta[cç][aã]o\b/i.test(q) ? 'Estação ' : /^metr[oô]\b/i.test(q) ? 'Metrô ' : ''
-    whereCache.set(key, g ? { name: kind && !g.name.toLowerCase().startsWith(kind.trim().toLowerCase()) ? kind + g.name : g.name, at: [g.lat, g.lng] } : null)
+    whereCache.set(key, g0 ? { name: kind && !name0.toLowerCase().startsWith(kind.trim().toLowerCase()) ? kind + name0 : name0, at: [g0.lat, g0.lng] } : null)
   }
   const hit = whereCache.get(key)
   if (!hit) return

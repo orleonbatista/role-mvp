@@ -580,4 +580,4 @@ export type GoogleSku = 'text_pro' | 'text_ent_atm' | 'details_ent_atm' | 'photo
 export const reserveGoogle = (sku: GoogleSku, n = 1) => call<{ ok: boolean; used: number; cap: number }>('POST', '/api/google/reserve', { sku, n }, { timeout: 3000 })
 export const googleUsage = () => call<{ month: string; skus: Record<string, { used: number; cap: number; free: number }> }>('GET', '/api/google/usage')
 /** lugar de referência em texto ("estação Brás") → coordenada (Nominatim, Grande SP) */
-export const geoSearch = (q: string) => call<{ name: string; lat: number; lng: number }>('GET', `/api/geo/search?q=${encodeURIComponent(q)}`, undefined, { timeout: 5000 })
+export const geoSearch = (q: string, near?: { lat: number; lng: number } | null) => call<{ name: string; lat: number; lng: number }>('GET', `/api/geo/search?q=${encodeURIComponent(q)}${near ? `&near=${near.lat.toFixed(2)},${near.lng.toFixed(2)}` : ''}`, undefined, { timeout: 5000 })

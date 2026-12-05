@@ -23,15 +23,20 @@ Valores:
 - tags: vegano, samba (samba/pagode), pet (cachorro), acessivel (só cadeirante/mobilidade reduzida), karaoke, funk, sertanejo, open-bar
 - ocasiao: aniversario, date (encontro, crush, namorada), amigos (galera, parças, família), trabalho (firma, equipe, expediente), esquenta, solo (sozinho)
 - orcamento: valor máximo por pessoa em reais, só se houver número.
-- local: onde a pessoa quer o rolê, como ela escreveu: bairro, estação, rua, ponto de referência ou cidade ("Tatuapé", "estação Brás", "perto do Allianz Parque", "Guarulhos"). Vazio se não disser ou se for "perto de mim/de casa".`
+- local.valor: onde a pessoa quer o rolê, como ela escreveu: bairro, estação, rua, ponto de referência ou cidade ("Tatuapé", "estação Brás", "Sesc Pompeia", "Copacabana", "Savassi"). Vazio se não disser ou se for "perto de mim/de casa".
+- local.cidade: "Cidade, UF" quando o pedido diz a cidade OU quando o lugar é inconfundível ("Copacabana" → "Rio de Janeiro, RJ", "Savassi" → "Belo Horizonte, MG", "Pelourinho" → "Salvador, BA"). Vazio se o lugar existir em várias cidades ("Centro", "Jardim América") ou se não houver local.`
 
 export const EXAMPLES: [string, unknown][] = [
   ['quero levar minha namorada pra jantar num lugar especial, até 200 conto', {
-    ocasiao: { valor: 'date', trecho: 'minha namorada' }, pessoas: { valor: 2, trecho: 'levar minha namorada' }, orcamento: { valor: 200, trecho: 'até 200 conto' }, local: { valor: '', trecho: '' },
+    ocasiao: { valor: 'date', trecho: 'minha namorada' }, pessoas: { valor: 2, trecho: 'levar minha namorada' }, orcamento: { valor: 200, trecho: 'até 200 conto' }, local: { valor: '', trecho: '', cidade: '' },
     itens: [{ valor: 'gastronomia', trecho: 'jantar' }, { valor: 'sofisticado', trecho: 'lugar especial' }],
   }],
+  ['happy hour em copacabana pra 6 pessoas', {
+    ocasiao: { valor: 'trabalho', trecho: 'happy hour' }, pessoas: { valor: 6, trecho: 'pra 6 pessoas' }, orcamento: { valor: 0, trecho: '' }, local: { valor: 'Copacabana', trecho: 'em copacabana', cidade: 'Rio de Janeiro, RJ' },
+    itens: [{ valor: 'boteco', trecho: 'happy hour' }],
+  }],
   ['bora tomar uma com a galera no tatuape depois do trampo', {
-    ocasiao: { valor: 'amigos', trecho: 'com a galera' }, pessoas: { valor: 0, trecho: '' }, orcamento: { valor: 0, trecho: '' }, local: { valor: 'Tatuapé', trecho: 'no tatuape' },
+    ocasiao: { valor: 'amigos', trecho: 'com a galera' }, pessoas: { valor: 0, trecho: '' }, orcamento: { valor: 0, trecho: '' }, local: { valor: 'Tatuapé', trecho: 'no tatuape', cidade: 'São Paulo, SP' },
     itens: [{ valor: 'boteco', trecho: 'tomar uma' }],
   }],
 ]
@@ -42,7 +47,7 @@ export const SCHEMA = {
     ocasiao: { type: 'object', properties: { valor: { type: 'string', enum: [...OCCS, 'nenhuma'] }, trecho: { type: 'string' } }, required: ['valor', 'trecho'] },
     pessoas: { type: 'object', properties: { valor: { type: 'integer' }, trecho: { type: 'string' } }, required: ['valor', 'trecho'] },
     orcamento: { type: 'object', properties: { valor: { type: 'integer' }, trecho: { type: 'string' } }, required: ['valor', 'trecho'] },
-    local: { type: 'object', properties: { valor: { type: 'string' }, trecho: { type: 'string' } }, required: ['valor', 'trecho'] },
+    local: { type: 'object', properties: { valor: { type: 'string' }, trecho: { type: 'string' }, cidade: { type: 'string' } }, required: ['valor', 'trecho', 'cidade'] },
     itens: {
       type: 'array', maxItems: 5,
       items: { type: 'object', properties: { valor: { type: 'string', enum: ALL }, trecho: { type: 'string' } }, required: ['valor', 'trecho'] },

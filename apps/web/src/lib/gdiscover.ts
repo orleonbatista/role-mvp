@@ -240,7 +240,8 @@ export function centerOf(me?: { home?: Home; hood?: string } | null) {
 
 /** referência do pedido ("estação São Miguel Paulista") → coordenada pelo Google (Text Search com só nome e local:
  *  faixa Pro, a mesma da busca básica; entra no teto mensal). Mais certeiro que o OpenStreetMap pra estação/metrô. */
-export async function geocodeWhere(q: string): Promise<{ name: string; lat: number; lng: number } | null> {
+/** bias: centro da busca (região de quem pede); null = sem viés (a cidade já vem no texto) */
+export async function geocodeWhere(q: string, bias: { lat: number; lng: number } | null = { lat: -23.55, lng: -46.63 }): Promise<{ name: string; lat: number; lng: number } | null> {
   if (!KEY || googleDown()) return null
   try {
     if (!(await reserve('text_pro'))) return null
@@ -248,7 +249,7 @@ export async function geocodeWhere(q: string): Promise<{ name: string; lat: numb
     const r = await fetch('https://places.googleapis.com/v1/places:searchText', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': KEY, 'X-Goog-FieldMask': 'places.displayName,places.location' },
-      body: JSON.stringify({ textQuery: q, languageCode: 'pt-BR', regionCode: 'BR', pageSize: 1, locationBias: { circle: { center: { latitude: -23.55, longitude: -46.63 }, radius: 50000 } } }),
+      body: JSON.stringify({ textQuery: q, languageCode: 'pt-BR', regionCode: 'BR', pageSize: 1, ...(bias ? { locationBias: { circle: { center: { latitude: bias.lat, longitude: bias.lng }, radius: 50000 } } } : {}) }),
       signal: AbortSignal.timeout(5000),
     })
     if (!r.ok) return null
