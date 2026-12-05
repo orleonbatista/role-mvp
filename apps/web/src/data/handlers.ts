@@ -4,7 +4,8 @@ import type {
   Answer, AnswerDTO, Criteria, Ranked, DiaryEntry, EventSubmission, Feedback, FeedItem, Lead, Person, Place, PlaceDetail, Profile, RequestDetail, Review,
   RoleRequest, Verdict, Vote, VoteTally,
 } from '../lib/types'
-import { confidenceOf, norm, introFor, parseRequest, rank, timeOptions, toExample, unmetFor } from './ranker'
+import { confidenceOf, norm, introFor, parseRequest, rank, setMenus, setPersonal, timeOptions, toExample, unmetFor } from './ranker'
+import { eloBoost } from '../lib/elo'
 import { pickWithLLM, refineWithLLM } from './llm'
 import { googleBlocked } from '../lib/gbudget'
 import { geocodeQuery, isGazetteer } from './gazetteer'
@@ -138,6 +139,11 @@ function tallyOf(votes: Vote[], ids: string[]): VoteTally[] {
    lugares reais da base (Google) "sem curadoria", que a tela marca e usa pra convidar a comunidade a curar. */
 const CURATED_OK = 55
 const live = (p: Place) => !(p.eventDate && isPast({ date: p.eventDate }))
+/** cardápios lidos (N14) e ranking pessoal (N6) entram no ranqueador; o índice vem do servidor (cache de 30 min) */
+setPersonal(eloBoost)
+async function loadMenus() {
+  try { setMenus(await Promise.race([remote.menusIndex(), new Promise<Record<string, string>>((r) => setTimeout(() => r({}), 1500))])) } catch { /* sem índice */ }
+}
 function rankLayered(c: Criteria, profile: Profile | null | undefined, exclude = new Set<string>(), n = 3) {
   // recuradoria: curadoria vencida (12+ meses sem revisão) perde o peso de "curado" e vai pra camada de reserva;
   // o que um curador marcou como piorou/fechou não é recomendado
@@ -517,7 +523,9 @@ export const handlers = [
     const body = (await request.json()) as { text: string; onlyCurated?: boolean }
     const criteria = await analyze(body.text, body.onlyCurated ? { onlyCurated: true } : undefined)
     const profile = await getProfile()
+    const menusP = loadMenus()
     if (!criteria.onlyCurated) await Promise.race([discoverForRequest(criteria, profile?.home, body.text).catch(() => 0), delay(7000)])
+    await menusP
     const tmp: RoleRequest = { id: uid('q'), authorId: 'me', text: body.text.trim(), criteria, createdAt: Date.now(), status: 'aberto' }
     let top = rankLayered(criteria, profile, new Set(), 10)
     const picked = await curateWithLLM(tmp, top, profile)
@@ -578,7 +586,9 @@ export const handlers = [
       void remote.pushExample({ text: body.text.trim(), ai: a, final: f, corrected: JSON.stringify(a) !== JSON.stringify(f), unmet: criteria.unmet, engine: ai.source?.engine ?? 'regras' })
     }
     // descoberta ao vivo no Google pro que o pedido descreve (até 6 s; sem Google segue com o que já tem)
+    const menusP = loadMenus()
     if (!criteria.onlyCurated) await Promise.race([discoverForRequest(criteria, profile?.home, body.text).catch(() => 0), delay(7000)])
+    await menusP
     const req: RoleRequest = {
       id: uid('r'), authorId: 'me', text: body.text.trim(), criteria, createdAt: Date.now(), status: 'aberto',
       times: timeOptions(criteria), groupId: /^t-[a-z0-9]{10}$/.test(body.groupId ?? '') ? body.groupId : undefined,

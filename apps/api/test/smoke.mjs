@@ -38,5 +38,36 @@ const mine = await c(A, 'GET', '/api/party/mine')
 check(Array.isArray(mine.j) && mine.j.some((x) => x.id === id), 'lista "seus convites"')
 for (const d of [A, G]) await c(d, 'POST', '/api/me/delete', {})
 
+// backlog N13/N3/N4/N5/N16/N1: não topo, disponibilidade, gostos, check-in, voz e rolês da semana
+{
+  const B = `smoke-bkl-${Date.now().toString(36)}`, V = `smoke-vot-${Date.now().toString(36)}`
+  for (const d of [B, V]) tok[d] = (await c(d, 'POST', '/api/session/start')).j?.token
+  await c(B, 'POST', '/api/me', { consentAt: 1, profile: { name: 'E2E Autora', hue: 10, niches: ['jazz', 'drinks'] } })
+  await c(V, 'POST', '/api/me', { consentAt: 1, profile: { name: 'E2E Voto', hue: 20, niches: ['boteco'] } })
+  const rid = `r-smk${Date.now().toString(36)}`
+  const cr2 = await c(B, 'POST', '/api/requests', { id: rid, text: 'bar com jazz', criteria: { groupSize: 4, niches: ['jazz'], vibes: [], tags: [], unmet: [] }, optionIds: ['jazz-laje', 'bar-um'], times: [], author: { name: 'E2E Autora', hue: 10 }, createdAt: Date.now() })
+  check(cr2.s === 200, 'cria votação')
+  const ap = await c(V, 'POST', `/api/requests/${rid}/approve`, { placeId: 'jazz-laje', val: -1, voter: 'E2E Voto' })
+  check(ap.s === 200, '"não topo" registrado')
+  check((await c(V, 'POST', `/api/requests/${rid}/approve`, { placeId: 'fora-da-lista', val: -1 })).s === 409, '"não topo" só em opção da votação')
+  const av = await c(V, 'POST', `/api/requests/${rid}/avail`, { days: ['2026-12-12', '2026-12-13'], voter: 'E2E Voto' })
+  check(av.s === 200, 'dias livres registrados')
+  const st = await c(B, 'GET', `/api/requests/${rid}`)
+  check(st.j?.approvals?.some((x) => x.placeId === 'jazz-laje' && x.val === -1), 'estado traz "não topo"')
+  check(st.j?.avail?.[0]?.days?.length === 2, 'estado traz disponibilidade')
+  check(Array.isArray(st.j?.tastes) && st.j.tastes.length === 2, 'estado traz gostos anônimos da turma')
+  const ck = await c(V, 'POST', '/api/checkins', { placeId: 'jazz-laje', name: 'Jazz na Laje' })
+  check(ck.s === 200, 'check-in')
+  const cks = await c(B, 'GET', '/api/places/jazz-laje/checkins')
+  check(cks.j?.n >= 1, 'contagem de check-in')
+  check((await c(V, 'POST', '/api/places/jazz-laje/voice', { text: 'Texto de teste com mais de vinte letras' })).s === 403, 'voz só pra curador')
+  const wk = await c(B, 'GET', '/api/weekly')
+  check(wk.s === 200 && Array.isArray(wk.j?.items), 'rolês da semana (leitura)')
+  check((await c(B, 'GET', '/api/menus/index')).s === 200, 'índice de cardápios')
+  check((await c(B, 'GET', '/api/anchors')).s === 200, 'curadores-âncora')
+  await c(B, 'POST', `/api/requests/${rid}/delete`, {})
+  for (const d of [B, V]) await c(d, 'POST', '/api/me/delete', {})
+}
+
 console.log(fail ? `FALHOU (${fail})` : 'tudo ok')
 process.exit(fail ? 1 : 0)

@@ -161,6 +161,20 @@ if (!db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name = 'google_s
   db.exec('ALTER TABLE users ADD COLUMN google_sub TEXT'); db.exec('ALTER TABLE users ADD COLUMN email TEXT')
 }
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS ux_users_google ON users(google_sub)')
+// backlog dez/2026: "não topo", disponibilidade, check-in, rolês da semana, voz do curador, âncoras, ofertas e cardápio
+db.exec(`
+  CREATE TABLE IF NOT EXISTS approvals (request_id TEXT NOT NULL, device TEXT NOT NULL, place_id TEXT NOT NULL, val INTEGER NOT NULL, voter TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (request_id, device, place_id));
+  CREATE TABLE IF NOT EXISTS avail (request_id TEXT NOT NULL, device TEXT NOT NULL, days TEXT NOT NULL, voter TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (request_id, device));
+  CREATE TABLE IF NOT EXISTS checkins (id TEXT PRIMARY KEY, place_id TEXT NOT NULL, device TEXT NOT NULL, name TEXT, at INTEGER NOT NULL);
+  CREATE INDEX IF NOT EXISTS ix_checkins ON checkins(place_id, at);
+  CREATE INDEX IF NOT EXISTS ix_checkins_dev ON checkins(device, at);
+  CREATE TABLE IF NOT EXISTS weekly (week TEXT NOT NULL, place_id TEXT NOT NULL, device TEXT NOT NULL, note TEXT NOT NULL, place TEXT, at INTEGER NOT NULL, PRIMARY KEY (week, place_id));
+  CREATE TABLE IF NOT EXISTS voices (place_id TEXT NOT NULL, device TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (place_id, device));
+  CREATE TABLE IF NOT EXISTS anchors (device TEXT PRIMARY KEY, area TEXT NOT NULL, at INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS venue_offers (id TEXT PRIMARY KEY, place_id TEXT NOT NULL, request_id TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL);
+  CREATE INDEX IF NOT EXISTS ix_voffers ON venue_offers(request_id);
+  CREATE TABLE IF NOT EXISTS menus (place_id TEXT PRIMARY KEY, items TEXT NOT NULL, status TEXT NOT NULL, device TEXT NOT NULL, at INTEGER NOT NULL);
+`)
 // denúncias antigas (antes da tabela hidden): o que já tinha 3 continua oculto
 db.prepare("INSERT OR IGNORE INTO hidden (kind, target_id, why, at) SELECT kind, target_id, 'denúncias', MAX(at) FROM reports WHERE status = 'aberta' GROUP BY kind, target_id HAVING COUNT(*) >= 3").run()
 
@@ -324,6 +338,11 @@ function requestState(id, viewer) {
     }).filter(Boolean),
     photos: db.prepare("SELECT id, device, voter, at FROM photos WHERE request_id = ? AND id NOT IN (SELECT target_id FROM hidden WHERE kind = 'photo') ORDER BY at").all(id).map((x) => ({ ...x, device: pseudo(x.device) })),
     suggestions: q.sugs.all(id).map((x) => ({ ...x, device: pseudo(x.device), place: x.place ? parse(x.place) : undefined })),
+    approvals: db.prepare('SELECT device, place_id, val, voter FROM approvals WHERE request_id = ?').all(id).map((x) => ({ device: pseudo(x.device), placeId: x.place_id, val: x.val, voter: x.voter })),
+    avail: db.prepare('SELECT device, days, voter FROM avail WHERE request_id = ? ORDER BY at').all(id).map((x) => ({ device: pseudo(x.device), days: parse(x.days) ?? [], voter: x.voter })),
+    // gostos da turma sem dizer de quem é cada um (ordem embaralhada): o app calcula "combina com X de Y"
+    tastes: participantsOf(id).map((d) => parse(qp.getUser.get(d)?.data ?? 'null')?.niches).filter((n) => Array.isArray(n) && n.length).map((n) => [...n].sort()).sort(() => Math.random() - 0.5),
+    offersOff: !!parse(r.data)?.noOffers,
   }
 }
 
@@ -728,7 +747,7 @@ const curatorChip = (dev) => { const c = curatorOf(dev); return { level: c.level
 function participantsOf(requestId) {
   const r = q.getReq.get(requestId)
   const set = new Set(r ? [r.author_device] : [])
-  for (const t of ['votes', 'slots', 'rsvps', 'messages', 'photos']) for (const x of db.prepare(`SELECT DISTINCT device FROM ${t} WHERE request_id = ?`).all(requestId)) set.add(x.device)
+  for (const t of ['votes', 'slots', 'rsvps', 'messages', 'photos', 'approvals', 'avail']) for (const x of db.prepare(`SELECT DISTINCT device FROM ${t} WHERE request_id = ?`).all(requestId)) set.add(x.device)
   return [...set]
 }
 /** prazos vencidos: avisa o autor uma vez pra fechar o rolê (chamado pelo server a cada poucos minutos) */
@@ -789,7 +808,7 @@ export function similarExamples(text, k = 3) {
 }
 
 /* ---------- avisos (o server.mjs pluga o envio em hooks.notify) ---------- */
-export const hooks = { notify: null, scorePhoto: null, moderateText: null }
+export const hooks = { notify: null, scorePhoto: null, moderateText: null, readMenu: null }
 export const pushSubsOf = (devices) => devices.length ? db.prepare(`SELECT endpoint, p256dh, auth, device FROM push_subs WHERE device IN (${devices.map(() => '?').join(',')})`).all(...devices).map((r) => ({ endpoint: r.endpoint, keys: { p256dh: r.p256dh, auth: r.auth }, device: r.device })) : []
 export const dropPushSub = (endpoint) => db.prepare('DELETE FROM push_subs WHERE endpoint = ?').run(endpoint)
 const placeNameIn = (r, placeId) => (parse(r.data)?.places ?? []).find((p) => p[0] === placeId)?.[1]
@@ -890,7 +909,7 @@ function handlePeople(method, path, body, device, now) {
       db.prepare('DELETE FROM feedback WHERE device = ?').run(device)
       db.prepare('DELETE FROM leads WHERE device = ?').run(device)
       db.prepare('DELETE FROM events WHERE device = ?').run(device)
-      for (const t of ['slots', 'rsvps', 'push_subs', 'sessions', 'blocks', 'lists', 'party_guests', 'parties', 'place_videos']) db.prepare(`DELETE FROM ${t} WHERE device = ?`).run(device)
+      for (const t of ['slots', 'rsvps', 'push_subs', 'sessions', 'blocks', 'lists', 'party_guests', 'parties', 'place_videos', 'approvals', 'avail', 'checkins', 'voices', 'anchors', 'weekly']) db.prepare(`DELETE FROM ${t} WHERE device = ?`).run(device)
       db.prepare('DELETE FROM friendships WHERE a = ? OR b = ?').run(device, device); db.prepare('DELETE FROM inbox WHERE device = ?').run(device); blob.del(`avatars/${pseudo(device)}.jpg`); db.prepare("UPDATE group_messages SET name = 'Alguém' WHERE device = ?").run(device)
       db.prepare("UPDATE messages SET voter = 'Alguém' WHERE device = ?").run(device)
       db.exec('COMMIT')
@@ -986,6 +1005,10 @@ export function handleApi(method, path, req, body) {
   if (/^\/api\/(me|reviews|ratings|groups)\b|^\/api\/places\/[^/]+\/reviews$/.test(path)) {
     if (!RE.device.test(device)) return bad('device')
     const out = handlePeople(method, path, body, device, now)
+    if (out) return out
+  }
+  {
+    const out = handleBacklog(method, path, req, body, device, now)
     if (out) return out
   }
 
@@ -1378,7 +1401,7 @@ export function handleApi(method, path, req, body) {
     db.prepare('DELETE FROM votes WHERE request_id = ?').run(m[1])
     db.prepare('DELETE FROM suggestions WHERE request_id = ?').run(m[1])
     // nada do pedido fica pra trás: horários, presença, recados, fotos (inclusive os arquivos) e o recado no chat da turma
-    for (const t of ['slots', 'rsvps', 'messages']) db.prepare(`DELETE FROM ${t} WHERE request_id = ?`).run(m[1])
+    for (const t of ['slots', 'rsvps', 'messages', 'approvals', 'avail']) db.prepare(`DELETE FROM ${t} WHERE request_id = ?`).run(m[1])
     for (const ph of db.prepare('SELECT id FROM photos WHERE request_id = ?').all(m[1])) removePhoto(ph.id)
     db.prepare('DELETE FROM group_messages WHERE ref = ?').run(m[1])
     db.prepare('DELETE FROM inbox WHERE url LIKE ?').run(`%${m[1]}`)
@@ -2055,6 +2078,228 @@ export function handleApi(method, path, req, body) {
   }
 
   return bad('not_found', 404)
+}
+
+/* ---------- backlog N1–N17 (dez/2026): "não topo", disponibilidade, check-in, semana, voz do curador, âncoras,
+   leads e cardápio da casa. Tudo aqui é chamado do começo do handleApi. ---------- */
+const BLOCK_DAY = 86_400_000
+/** semana ISO no fuso de SP ("2026-W49"): a "Rolês da semana" vira toda segunda */
+function weekKey(t = Date.now()) {
+  const d = new Date(t - 3 * 3600_000)
+  const day = (d.getUTCDay() + 6) % 7
+  const th = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - day + 3))
+  const y = th.getUTCFullYear()
+  const w = 1 + Math.floor((th - Date.UTC(y, 0, 1)) / (7 * BLOCK_DAY))
+  return `${y}-W${String(w).padStart(2, '0')}`
+}
+/** pode escrever a "voz" do lugar e escolher os rolês da semana: curador/admin, ou curador da comunidade nível 3+ */
+function canCurateVoice(req, device) { return isCurator(req) || (curatorOf(device).level?.n ?? 0) >= 3 }
+const normHood = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+const anchorOf = (dev) => db.prepare('SELECT area FROM anchors WHERE device = ?').get(dev)?.area ?? null
+export const voiceHidden = (id) => !!db.prepare("SELECT 1 FROM hidden WHERE kind = 'voice' AND target_id = ?").get(id)
+
+function handleBacklog(method, path, req, body, device, now) {
+  const write = method === 'POST'
+  let m
+
+  /* N13: voto de aprovação: cada pessoa marca "não topo" (-1) ou "topo muito" (1) em quantas opções quiser; 0 limpa */
+  if ((m = path.match(/^\/api\/requests\/(r-[a-z0-9-]{1,24})\/approve$/)) && write) {
+    const r = q.getReq.get(m[1])
+    if (!r) return bad('not_found', 404)
+    if (!canVoteIn(r, device)) return bad('so_amigos', 403)
+    if (r.decided_place) return bad('fechado', 409)
+    const placeId = str(body.placeId, 60), val = int(body.val, 0)
+    if (!RE.place.test(placeId) || ![-1, 0, 1].includes(val)) return bad('approve')
+    if (!(parse(r.data)?.optionIds ?? []).includes(placeId)) return bad('not_option', 409)
+    if (val === 0) db.prepare('DELETE FROM approvals WHERE request_id = ? AND device = ? AND place_id = ?').run(m[1], device, placeId)
+    else db.prepare('INSERT OR REPLACE INTO approvals (request_id, device, place_id, val, voter, at) VALUES (?, ?, ?, ?, ?, ?)').run(m[1], device, placeId, val, str(body.voter, 40) || userName(device) || 'Alguém', now)
+    joinGroupOf(m[1], device, str(body.voter, 40), body.hue)
+    return ok({ ok: true })
+  }
+  /* N3: quando todo mundo pode: dias livres de cada pessoa (próximas 2 semanas) */
+  if ((m = path.match(/^\/api\/requests\/(r-[a-z0-9-]{1,24})\/avail$/)) && write) {
+    const r = q.getReq.get(m[1])
+    if (!r) return bad('not_found', 404)
+    if (!canVoteIn(r, device)) return bad('so_amigos', 403)
+    const days = [...new Set((Array.isArray(body.days) ? body.days : []).map((d) => str(d, 10)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)))].slice(0, 14)
+    if (!days.length) db.prepare('DELETE FROM avail WHERE request_id = ? AND device = ?').run(m[1], device)
+    else db.prepare('INSERT OR REPLACE INTO avail (request_id, device, days, voter, at) VALUES (?, ?, ?, ?, ?)').run(m[1], device, JSON.stringify(days), str(body.voter, 40) || userName(device) || 'Alguém', now)
+    joinGroupOf(m[1], device, str(body.voter, 40), body.hue)
+    return ok({ ok: true })
+  }
+
+  /* N5: check-in (o app só oferece quando o GPS está a até 200 m do lugar); 1 por lugar a cada 6 h */
+  if (write && path === '/api/checkins') {
+    if (!RE.device.test(device)) return bad('device')
+    const placeId = str(body.placeId, 60)
+    if (!RE.place.test(placeId)) return bad('place')
+    const last = db.prepare('SELECT MAX(at) t FROM checkins WHERE place_id = ? AND device = ?').get(placeId, device)?.t ?? 0
+    if (now - last < 6 * 3600_000) return ok({ ok: true, dup: true })
+    if (db.prepare('SELECT COUNT(*) n FROM checkins WHERE device = ? AND at > ?').get(device, now - BLOCK_DAY).n >= 12) return bad('too_many', 429)
+    db.prepare('INSERT INTO checkins (id, place_id, device, name, at) VALUES (?, ?, ?, ?, ?)').run(`ck-${randomBytes(6).toString('hex')}`, placeId, device, str(body.name, 80), now)
+    return ok({ ok: true })
+  }
+  if ((m = path.match(/^\/api\/places\/([A-Za-z0-9_-]{4,120})\/checkins$/)) && method === 'GET') {
+    const rows = db.prepare('SELECT device, MAX(at) at FROM checkins WHERE place_id = ? AND at > ? GROUP BY device').all(m[1], now - 180 * BLOCK_DAY)
+    return ok({ n: rows.length, pids: rows.map((x) => pseudo(x.device)), mine: rows.find((x) => x.device === device)?.at ?? null })
+  }
+  if (method === 'GET' && path === '/api/checkins/mine') {
+    return ok(db.prepare('SELECT place_id, name, at FROM checkins WHERE device = ? ORDER BY at DESC LIMIT 200').all(device).map((x) => ({ placeId: x.place_id, name: x.name ?? '', at: x.at })))
+  }
+
+  /* N1: Rolês da semana: curadores escolhem até 3 lugares por semana, com uma frase */
+  if (method === 'GET' && path === '/api/weekly') {
+    const cur = weekKey(now), prev = weekKey(now - 7 * BLOCK_DAY)
+    let rows = db.prepare('SELECT week, place_id, device, note, place, at FROM weekly WHERE week = ? ORDER BY at').all(cur)
+    let week = cur
+    if (!rows.length) { rows = db.prepare('SELECT week, place_id, device, note, place, at FROM weekly WHERE week = ? ORDER BY at').all(prev); week = prev }
+    return ok({ week, current: week === cur, items: rows.filter((x) => !voiceHidden(`wk-${x.week}-${x.place_id}`)).map((x) => ({ placeId: x.place_id, note: x.note, place: x.place ? parse(x.place) : undefined, at: x.at, by: { pid: pseudo(x.device), name: userName(x.device) ?? 'Curadoria', handle: handleOf(x.device), anchor: anchorOf(x.device) }, mine: x.device === device })) })
+  }
+  if (write && path === '/api/weekly') {
+    if (!canCurateVoice(req, device)) return bad('curador', 403)
+    const placeId = str(body.placeId, 60), note = str(body.note, 140).trim()
+    const week = weekKey(now)
+    if (body.remove === true && RE.place.test(placeId)) { db.prepare('DELETE FROM weekly WHERE week = ? AND place_id = ? AND (device = ? OR ? = 1)').run(week, placeId, device, isAdmin(req) ? 1 : 0); return ok({ ok: true }) }
+    if (!RE.place.test(placeId) || note.length < 8) return bad('weekly')
+    if (/https?:\/\/|www\./i.test(note)) return bad('link')
+    if (db.prepare('SELECT COUNT(*) n FROM weekly WHERE week = ? AND device = ?').get(week, device).n >= 3 && !isAdmin(req)) return bad('limite', 429)
+    if (db.prepare('SELECT COUNT(*) n FROM weekly WHERE week = ?').get(week).n >= 12) return bad('cheio', 409)
+    const ps = placeId.startsWith('g-') ? snap(body.place) : null
+    if (placeId.startsWith('g-') && (!ps || ps[0] !== placeId)) return bad('place_snapshot')
+    db.prepare('INSERT OR REPLACE INTO weekly (week, place_id, device, note, place, at) VALUES (?, ?, ?, ?, ?, ?)').run(week, placeId, device, note, ps ? JSON.stringify(ps) : null, now)
+    if (hooks.moderateText) track(Promise.resolve(hooks.moderateText('voice', note)).then((v) => { if (v && !v.ok) hideTarget('voice', `wk-${week}-${placeId}`, `ia: ${v.motivo}`) }).catch(() => {}))
+    return ok({ ok: true, week })
+  }
+
+  /* N16: motivo com voz: o "por que ir" escrito por curador, com nome (um por curador por lugar) */
+  if ((m = path.match(/^\/api\/places\/([A-Za-z0-9_-]{4,120})\/voice$/)) && write) {
+    if (!canCurateVoice(req, device)) return bad('curador', 403)
+    const text = str(body.text, 280).trim().replace(/\s+/g, ' ')
+    if (body.remove === true || !text) { db.prepare('DELETE FROM voices WHERE place_id = ? AND device = ?').run(m[1], device); return ok({ ok: true }) }
+    if (text.length < 20) return bad('curto')
+    if (/https?:\/\/|www\./i.test(text)) return bad('link')
+    db.prepare('INSERT OR REPLACE INTO voices (place_id, device, text, at) VALUES (?, ?, ?, ?)').run(m[1], device, text, now)
+    db.prepare("DELETE FROM hidden WHERE kind = 'voice' AND target_id = ?").run(`${m[1]}|${pseudo(device)}`)
+    if (hooks.moderateText) track(Promise.resolve(hooks.moderateText('voice', text)).then((v) => { if (v && !v.ok) hideTarget('voice', `${m[1]}|${pseudo(device)}`, `ia: ${v.motivo}`) }).catch(() => {}))
+    return ok({ ok: true })
+  }
+  if ((m = path.match(/^\/api\/places\/([A-Za-z0-9_-]{4,120})\/voices$/)) && method === 'GET') {
+    return ok(db.prepare('SELECT device, text, at FROM voices WHERE place_id = ? ORDER BY at DESC LIMIT 10').all(m[1])
+      .filter((x) => !voiceHidden(`${m[1]}|${pseudo(x.device)}`))
+      .map((x) => ({ pid: pseudo(x.device), name: userName(x.device) ?? 'Curadoria', handle: handleOf(x.device), anchor: anchorOf(x.device), level: curatorOf(x.device).level?.name ?? null, text: x.text, at: x.at, mine: x.device === device })))
+  }
+  // várias de uma vez (cards da votação e da lista): a mais recente por lugar
+  if (method === 'GET' && path === '/api/voices') {
+    const ids = (new URL(req.url, 'http://x').searchParams.get('ids') ?? '').split(',').filter((x) => RE.place.test(x)).slice(0, 40)
+    const out = {}
+    for (const id of ids) {
+      const x = db.prepare('SELECT device, text FROM voices WHERE place_id = ? ORDER BY at DESC LIMIT 3').all(id).find((v) => !voiceHidden(`${id}|${pseudo(v.device)}`))
+      if (x) out[id] = { name: userName(x.device) ?? 'Curadoria', text: x.text }
+    }
+    return ok(out)
+  }
+
+  /* N17: curador-âncora: o admin marca quem é referência de um bairro/cena (aparece no selo e na Home) */
+  if (write && path === '/api/admin/anchors') {
+    if (!isAdmin(req)) return bad('admin', 401)
+    const dev = str(body.device, 40), area = str(body.area, 40).trim()
+    if (!RE.device.test(dev) || !qp.getUser.get(dev)) return bad('device')
+    if (!area) db.prepare('DELETE FROM anchors WHERE device = ?').run(dev)
+    else db.prepare('INSERT OR REPLACE INTO anchors (device, area, at) VALUES (?, ?, ?)').run(dev, area, now)
+    return ok({ ok: true })
+  }
+  if (method === 'GET' && path === '/api/anchors') {
+    return ok(db.prepare('SELECT device, area FROM anchors ORDER BY at').all().map((x) => ({ pid: pseudo(x.device), name: userName(x.device) ?? 'Curador', handle: handleOf(x.device), photo: avatarVersion(x.device), area: x.area, curator: curatorChip(x.device) })))
+  }
+  if (method === 'GET' && path === '/api/admin/anchors') {
+    if (!isAdmin(req)) return bad('admin', 401)
+    return ok(Object.fromEntries(db.prepare('SELECT device, area FROM anchors').all().map((x) => [x.device, x.area])))
+  }
+
+  /* N8: mural da casa: pedidos abertos (link público) no bairro da casa nos últimos 7 dias, sem texto nem nomes */
+  if ((m = path.match(/^\/api\/venues\/([A-Za-z0-9_-]{4,120})\/leads$/)) && method === 'GET') {
+    const v = db.prepare('SELECT owner_device, status FROM venues WHERE place_id = ?').get(m[1])
+    if (!isAdmin(req) && !(v && v.status === 'verificada' && v.owner_device === device)) return bad('not_owner', 403)
+    const hood = normHood(new URL(req.url, 'http://x').searchParams.get('hood') ?? '')
+    const placeId = m[1]
+    const rows = db.prepare("SELECT id, data, created_at FROM requests WHERE created_at > ? AND decided_place IS NULL AND voters = 'link' ORDER BY created_at DESC LIMIT 300").all(now - 7 * BLOCK_DAY)
+    const offered = new Set(db.prepare('SELECT request_id FROM venue_offers WHERE place_id = ?').all(placeId).map((x) => x.request_id))
+    const out = []
+    for (const r of rows) {
+      const d = parse(r.data)
+      const c = d?.criteria ?? {}
+      if (d?.noOffers) continue
+      if (!hood || normHood(c.hood) !== hood) continue
+      out.push({ id: r.id, at: r.created_at, occasion: c.occasion ?? null, groupSize: c.groupSize ?? null, budget: c.budget ?? null, niches: c.niches ?? [], vibes: c.vibes ?? [], when: c.when ?? null, times: d.times ?? [], options: (d.optionIds ?? []).length, inVote: (d.optionIds ?? []).includes(placeId), offered: offered.has(r.id) })
+      if (out.length >= 30) break
+    }
+    return ok(out)
+  }
+  if ((m = path.match(/^\/api\/venues\/([A-Za-z0-9_-]{4,120})\/offer$/)) && write) {
+    const v = db.prepare('SELECT owner_device, status, data FROM venues WHERE place_id = ?').get(m[1])
+    if (!(v && v.status === 'verificada' && v.owner_device === device) && !isAdmin(req)) return bad('not_owner', 403)
+    const rid = str(body.requestId, 30), text = str(body.text, 120).trim()
+    if (!RE.request.test(rid) || text.length < 5) return bad('offer')
+    if (/https?:\/\/|www\./i.test(text)) return bad('link')
+    const r = q.getReq.get(rid)
+    if (!r || r.decided_place || (r.voters ?? 'link') !== 'link') return bad('not_found', 404)
+    const data = parse(r.data)
+    if (data.noOffers) return bad('sem_ofertas', 409)
+    if (db.prepare('SELECT 1 FROM venue_offers WHERE place_id = ? AND request_id = ?').get(m[1], rid)) return bad('ja_ofertou', 409)
+    if (db.prepare('SELECT COUNT(*) n FROM venue_offers WHERE request_id = ?').get(rid).n >= 2) return bad('limite_votacao', 429)
+    if (db.prepare('SELECT COUNT(*) n FROM venue_offers WHERE place_id = ? AND at > ?').get(m[1], now - BLOCK_DAY).n >= 10) return bad('limite_dia', 429)
+    const placeId = m[1]
+    const ext = placeId.startsWith('g-')
+    const ps = ext ? snap(body.place) : null
+    if (ext && (!ps || ps[0] !== placeId)) return bad('place_snapshot')
+    const room = data.optionIds.includes(placeId) ? [] : makeRoom(data, rid, 1)
+    if (room === null) return bad('cheia', 409)
+    const by = str(body.name, 40).trim() || 'A casa'
+    q.sug.run(`vo-${randomBytes(5).toString('hex')}`, rid, placeId, by, `Oferta da casa: ${text}`, 30, device, now, ps ? JSON.stringify(ps) : null)
+    if (ps) data.places = [...(data.places ?? []).filter((p) => p[0] !== placeId), ps].slice(-12)
+    if (!data.optionIds.includes(placeId)) data.optionIds = [...data.optionIds, placeId]
+    data.removed = (data.removed ?? []).filter((x) => x !== placeId)
+    db.prepare('UPDATE requests SET data = ? WHERE id = ?').run(JSON.stringify(data), rid)
+    db.prepare('INSERT INTO venue_offers (id, place_id, request_id, text, at) VALUES (?, ?, ?, ?, ?)').run(`vf-${randomBytes(5).toString('hex')}`, placeId, rid, text, now)
+    notify({ to: [r.author_device], key: `vo-${rid}`, title: `${by} mandou uma oferta`, body: text.slice(0, 80), url: `r/${rid}` })
+    return ok({ ok: true })
+  }
+  // a autora pode recusar ofertas de casas na votação dela
+  if ((m = path.match(/^\/api\/requests\/(r-[a-z0-9-]{1,24})\/offers$/)) && write) {
+    const r = q.getReq.get(m[1])
+    if (!r || r.author_device !== device) return bad('not_author', 403)
+    const data = parse(r.data)
+    data.noOffers = body.off === true
+    db.prepare('UPDATE requests SET data = ? WHERE id = ?').run(JSON.stringify(data), m[1])
+    return ok({ ok: true })
+  }
+
+  /* N14: cardápio da casa: foto → IA de visão extrai os itens → busca por prato ("tem omakase") */
+  if ((m = path.match(/^\/api\/places\/([A-Za-z0-9_-]{4,120})\/menu$/)) && method === 'GET') {
+    const x = db.prepare('SELECT items, at, status FROM menus WHERE place_id = ?').get(m[1])
+    return ok(x ? { items: x.status === 'ok' ? parse(x.items) ?? [] : [], at: x.at, status: x.status } : { items: [], at: null, status: 'nenhum' })
+  }
+  if ((m = path.match(/^\/api\/places\/([A-Za-z0-9_-]{4,120})\/menu$/)) && write) {
+    const v = db.prepare('SELECT owner_device, status FROM venues WHERE place_id = ?').get(m[1])
+    if (!(v && v.status === 'verificada' && v.owner_device === device) && !isCurator(req)) return bad('not_owner', 403)
+    if (!hooks.readMenu) return bad('sem_ia', 503)
+    const buf = Buffer.from(String(body.data ?? '').replace(/^data:image\/jpeg;base64,/, ''), 'base64')
+    if (buf.length < 2000 || buf.length > 2_400_000 || buf[0] !== 0xff || buf[1] !== 0xd8) return bad('photo')
+    const append = body.append === true
+    const prev = append ? parse(db.prepare('SELECT items FROM menus WHERE place_id = ?').get(m[1])?.items ?? '[]') ?? [] : []
+    db.prepare("INSERT OR REPLACE INTO menus (place_id, items, status, device, at) VALUES (?, ?, 'lendo', ?, ?)").run(m[1], JSON.stringify(prev), device, now)
+    track(Promise.resolve(hooks.readMenu(`data:image/jpeg;base64,${buf.toString('base64')}`)).then((res) => {
+      const items = (Array.isArray(res?.itens) ? res.itens : []).slice(0, 120).map((it) => ({ n: str(it?.nome, 60).trim(), p: Number.isFinite(Number(it?.preco)) && Number(it.preco) > 0 ? Math.round(Number(it.preco) * 100) / 100 : undefined, c: str(it?.categoria, 30).trim() || undefined })).filter((it) => it.n.length >= 2)
+      const all = [...prev, ...items].filter((it, i, a) => a.findIndex((y) => y.n.toLowerCase() === it.n.toLowerCase()) === i).slice(0, 200)
+      db.prepare('UPDATE menus SET items = ?, status = ?, at = ? WHERE place_id = ?').run(JSON.stringify(all), all.length ? 'ok' : 'ilegivel', Date.now(), m[1])
+    }).catch(() => db.prepare("UPDATE menus SET status = 'erro' WHERE place_id = ?").run(m[1])))
+    return ok({ ok: true, status: 'lendo' })
+  }
+  if (method === 'GET' && path === '/api/menus/index') {
+    return ok(Object.fromEntries(db.prepare("SELECT place_id, items FROM menus WHERE status = 'ok'").all()
+      .map((x) => [x.place_id, (parse(x.items) ?? []).map((it) => it.n).join(' | ').toLowerCase().slice(0, 4000)])))
+  }
+  return null
 }
 
 /** textos aprovados sobre um lugar (avaliações, comentário de quem indicou, notas da curadoria) para o resumo da IA */

@@ -14,6 +14,7 @@ import { placeIcon } from '../ui/placeIcon'
 import { places } from '../data/seeds/places'
 import { TurmasStrip } from './Turmas'
 import { PlacePhoto } from '../ui/PlacePhoto'
+import { AnchorsStrip, ExploreRow, TrilhasStrip, WeeklyStrip } from './HomeExtras'
 
 function greeting() {
   const h = new Date().getHours()
@@ -84,6 +85,9 @@ export function Home() {
           ))}
         </div>
       </div>
+      <ExploreRow />
+
+      <WeeklyStrip />
 
       <section className="mt-9">
         <SectionTitle aside={<Link to="/curados" className="hit text-xs text-accent">ver só os curados →</Link>}>Pra você</SectionTitle>
@@ -153,6 +157,9 @@ export function Home() {
           ))}
         </motion.div>
       </section>
+
+      <TrilhasStrip />
+      <AnchorsStrip />
 
       <InvitesList />
 

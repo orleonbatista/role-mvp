@@ -110,8 +110,13 @@ convite com lista de presença já estão no ar. O que falta:
 | 14 | Teste em iPhone físico (notch, Uber/Waze/.ics) | Aparelho |
 | 15 | ✅ Denúncia com peso por confiança + IA na 1ª denúncia; `/regras` (05/12) | — |
 | 16 | Stack de produção separada da de teste (lá o Google só pode guardar place_id e lat/lng) | Decisão de lançamento |
+| 17 | Votação no WhatsApp (N9) | Conta WhatsApp Business (Meta) |
+| 18 | Rolê com gente nova (N12) | Verificação de identidade e moderação |
+| 19 | Piloto do mural da casa (N8) e do cardápio (N14) com 10 casas | Casas verificadas |
+| 20 | Id de afiliado nos ingressos (N10) e trilha patrocinada vendida (N11) | Programas de afiliado / comercial |
+| 21 | Curadores-âncora (N17): convite e acordo | Pessoas |
 
-Due diligence de 05/12: [due-diligence-2026-12-05.md](due-diligence-2026-12-05.md) · concorrentes: [concorrentes-2026-12.md](concorrentes-2026-12.md) · backlog novo (N1–N12) na due diligence.
+Due diligence de 05/12: [due-diligence-2026-12-05.md](due-diligence-2026-12-05.md) · concorrentes: [concorrentes-2026-12.md](concorrentes-2026-12.md) · backlog novo (N1–N17) na due diligence: tudo que não depende de terceiros está feito (05/12).
 
 ## Backlog priorizado (histórico, até 27/11)
 

@@ -1,0 +1,18 @@
+{
+  "trilhas": [
+    { "id": "primeiro-date", "emoji": "🍷", "titulo": "Primeiro date", "texto": "bar tranquilo pra primeiro encontro, dá pra conversar, música baixa, até R$ 80 por pessoa" },
+    { "id": "aniversario", "emoji": "🎂", "titulo": "Aniversário com a turma", "texto": "lugar que reserva mesa pra aniversário de 12 pessoas, sábado à noite, com drinks e petiscos" },
+    { "id": "happy-hour", "emoji": "🍻", "titulo": "Happy hour do trampo", "texto": "happy hour depois do trabalho, chope barato, perto do metrô, grupo de 8" },
+    { "id": "domingo", "emoji": "☀️", "titulo": "Domingo ao ar livre", "texto": "domingo à tarde ao ar livre, samba ou música ao vivo, pet friendly" },
+    { "id": "jazz", "emoji": "🎷", "titulo": "Noite de jazz", "texto": "bar com jazz ao vivo e drinks autorais pra 4 pessoas" },
+    { "id": "barato", "emoji": "💸", "titulo": "Rolê barato", "texto": "boteco raiz barato pra ir em turma grande, até R$ 50 por pessoa" },
+    { "id": "pais", "emoji": "👨‍👩‍👧", "titulo": "Com os pais", "texto": "restaurante tranquilo pra almoçar com os pais no domingo, comida boa, fácil de estacionar" }
+  ],
+  "afiliados": {
+    "sympla.com.br": "utm_source=role&utm_medium=app&utm_campaign=ingresso",
+    "shotgun.live": "utm_source=role&utm_medium=app&utm_campaign=ingresso",
+    "ingresse.com": "utm_source=role&utm_medium=app&utm_campaign=ingresso",
+    "eventim.com.br": "utm_source=role&utm_medium=app&utm_campaign=ingresso",
+    "ticketmaster.com.br": "utm_source=role&utm_medium=app&utm_campaign=ingresso"
+  }
+}

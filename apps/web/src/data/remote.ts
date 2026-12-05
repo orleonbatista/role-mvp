@@ -202,13 +202,17 @@ interface RemoteState {
   closesAt?: number | null
   participants?: { pid: string; handle?: string | null; photo?: number | null; name: string; hue: number; level: string; points: number; me: boolean; author: boolean }[]
   photos?: { id: string; device: string; voter: string; at: number }[]
+  approvals?: { device: string; placeId: string; val: number; voter: string }[]
+  avail?: { device: string; days: string[]; voter: string }[]
+  tastes?: string[][]
+  offersOff?: boolean
 }
 export type Rsvp = 'vou' | 'talvez' | 'nao'
 /** "pedir outra coisa": ajuste que alguém da turma pediu e o que entrou (ou ficou de fora por votação cheia) */
 export interface Reprompt { pid: string; by: string; text: string; at: number; added: string[]; full: string[] }
 /** o que só existe no servidor (presença, recados, prazo): guardado em memória por pedido, vem junto do detalhe */
 declare module '@shared/types' {
-  interface GroupExtra { participants: NonNullable<RemoteState['participants']>; photos: { id: string; voter: string; at: number; mine: boolean }[]; rsvps: { status: Rsvp; voter: string; mine: boolean }[]; messages: { id: string; voter: string; text: string; at: number; mine: boolean }[]; closesAt: number | null; online: boolean; groupId?: string; voters: 'link' | 'amigos'; canVote: boolean; reprompts: (Reprompt & { mine: boolean })[]; repromptOff: boolean }
+  interface GroupExtra { participants: NonNullable<RemoteState['participants']>; photos: { id: string; voter: string; at: number; mine: boolean }[]; rsvps: { status: Rsvp; voter: string; mine: boolean }[]; messages: { id: string; voter: string; text: string; at: number; mine: boolean }[]; closesAt: number | null; online: boolean; groupId?: string; voters: 'link' | 'amigos'; canVote: boolean; reprompts: (Reprompt & { mine: boolean })[]; repromptOff: boolean; approvals: { placeId: string; val: number; voter: string; mine: boolean }[]; avail: { days: string[]; voter: string; mine: boolean }[]; tastes: string[][]; offersOff: boolean }
 }
 export type { GroupExtra } from '@shared/types'
 import type { GroupExtra } from '@shared/types'
@@ -287,6 +291,9 @@ export async function syncRequest(id: string): Promise<boolean> {
     closesAt: s.closesAt ?? null, online: true, participants: s.participants ?? [], groupId: s.groupId, voters: s.voters ?? 'link', canVote: s.canVote !== false,
     photos: (s.photos ?? []).map((x) => ({ id: x.id, voter: x.voter, at: x.at, mine: x.device === me })),
     reprompts: (s.request.reprompts ?? []).map((x) => ({ ...x, mine: x.pid === me })), repromptOff: !!s.request.repromptOff,
+    approvals: (s.approvals ?? []).map((x) => ({ placeId: x.placeId, val: x.val, voter: x.voter, mine: x.device === me })),
+    avail: (s.avail ?? []).map((x) => ({ days: x.days, voter: x.voter, mine: x.device === me })),
+    tastes: s.tastes ?? [], offersOff: !!s.offersOff,
   })
   // sugestões que chegaram por qualquer aparelho viram respostas "sugestão pelo link"
   if (s.suggestions.length) {
@@ -618,3 +625,58 @@ export const googleUsage = () => call<{ month: string; skus: Record<string, { us
 /** foto do Google guardada no servidor (30 dias, compartilhada): endereço relativo à API ou null */
 export const gphotoLookup = async (name: string) => (await call<{ url: string }>('GET', `/api/gphoto?n=${encodeURIComponent(name)}`, undefined, { timeout: 3000 }))?.url ?? null
 export const gphotoStore = async (name: string, uri: string) => (await call<{ url: string }>('POST', '/api/gphoto', { name, uri }, { timeout: 12000 }))?.url ?? null
+
+
+/* ---------- backlog dez/2026 ---------- */
+const enc = encodeURIComponent
+/** "não topo" (-1), "topo muito" (1) ou limpar (0) numa opção da votação */
+export const pushApproval = (rid: string, placeId: string, val: -1 | 0 | 1, voter: string) =>
+  call('POST', `/api/requests/${enc(rid)}/approve`, { placeId, val, voter }).then(Boolean)
+/** dias livres de quem vota (YYYY-MM-DD) */
+export const pushAvail = (rid: string, days: string[], voter: string) =>
+  call('POST', `/api/requests/${enc(rid)}/avail`, { days, voter }).then(Boolean)
+export const pushOffersOff = (rid: string, off: boolean) => call('POST', `/api/requests/${enc(rid)}/offers`, { off }).then(Boolean)
+
+export const pushCheckin = (placeId: string, name: string) => call<{ ok: boolean; dup?: boolean }>('POST', '/api/checkins', { placeId, name })
+export const placeCheckins = (placeId: string) => call<{ n: number; pids: string[]; mine: number | null }>('GET', `/api/places/${enc(placeId)}/checkins`, undefined, { timeout: 5000 })
+export const myCheckins = () => call<{ placeId: string; name: string; at: number }[]>('GET', '/api/checkins/mine', undefined, { timeout: 5000 })
+
+export interface WeeklyItem { placeId: string; note: string; place?: unknown; at: number; mine: boolean; by: { pid: string; name: string; handle: string | null; anchor: string | null } }
+export async function weekly() {
+  const r = await call<{ week: string; current: boolean; items: WeeklyItem[] }>('GET', '/api/weekly', undefined, { timeout: 5000 })
+  if (r) adoptSnaps(r.items.map((x) => x.place).filter(Boolean))
+  return r
+}
+export function pushWeekly(placeId: string, note: string, remove = false) {
+  const p = placeById.get(placeId)
+  return call<{ ok: boolean; error?: string }>('POST', '/api/weekly', { placeId, note, remove, place: p?.source ? snapOf(p) : undefined })
+}
+
+export interface Voice { pid: string; name: string; handle: string | null; anchor: string | null; level: string | null; text: string; at: number; mine: boolean }
+export const placeVoices = (placeId: string) => call<Voice[]>('GET', `/api/places/${enc(placeId)}/voices`, undefined, { timeout: 5000 })
+export const pushVoice = (placeId: string, text: string) => call<{ ok: boolean }>('POST', `/api/places/${enc(placeId)}/voice`, { text, remove: !text })
+export const voicesFor = (ids: string[]) => (ids.length ? call<Record<string, { name: string; text: string }>>('GET', `/api/voices?ids=${enc(ids.join(','))}`, undefined, { timeout: 5000 }) : Promise.resolve({}))
+
+export interface Anchor { pid: string; name: string; handle: string | null; photo: number | null; area: string; curator: CuratorChip }
+export const anchors = () => call<Anchor[]>('GET', '/api/anchors', undefined, { timeout: 5000 })
+export const adminAnchors = () => call<Record<string, string>>('GET', '/api/admin/anchors', undefined, { admin: true })
+export const setAnchor = (device: string, area: string) => call('POST', '/api/admin/anchors', { device, area }, { admin: true }).then(Boolean)
+
+export interface VenueLead { id: string; at: number; occasion: string | null; groupSize: number | null; budget: number | null; niches: string[]; vibes: string[]; when: string | null; times: string[]; options: number; inVote: boolean; offered: boolean }
+export const venueLeads = (placeId: string, hood: string) => call<VenueLead[]>('GET', `/api/venues/${enc(placeId)}/leads?hood=${enc(hood)}`, undefined, { admin: true, timeout: 6000 })
+export function venueOffer(placeId: string, requestId: string, text: string, name: string) {
+  const p = placeById.get(placeId)
+  return call<{ ok: boolean; error?: string }>('POST', `/api/venues/${enc(placeId)}/offer`, { requestId, text, name, place: p?.source ? snapOf(p) : undefined }, { admin: true })
+}
+
+export interface MenuItem { n: string; p?: number; c?: string }
+export const placeMenu = (placeId: string) => call<{ items: MenuItem[]; at: number | null; status: 'ok' | 'lendo' | 'ilegivel' | 'erro' | 'nenhum' }>('GET', `/api/places/${enc(placeId)}/menu`, undefined, { timeout: 5000 })
+export const uploadMenu = (placeId: string, data: string, append: boolean) => call<{ ok: boolean; status: string }>('POST', `/api/places/${enc(placeId)}/menu`, { data, append }, { admin: true, timeout: 20000 })
+/** índice dos cardápios lidos (lugar → itens em minúsculas): a busca usa pra achar "tem omakase" */
+let menuIdx: { at: number; v: Record<string, string> } | null = null
+export async function menusIndex(): Promise<Record<string, string>> {
+  if (menuIdx && Date.now() - menuIdx.at < 30 * 60_000) return menuIdx.v
+  const v = (await call<Record<string, string>>('GET', '/api/menus/index', undefined, { timeout: 4000 })) ?? menuIdx?.v ?? {}
+  menuIdx = { at: Date.now(), v }
+  return v
+}

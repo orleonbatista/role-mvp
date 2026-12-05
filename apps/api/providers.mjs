@@ -122,11 +122,11 @@ export function createLLM({ dataDir, ollamaModel }) {
     }))
   }
   /** visão (só Gemini, que aceita imagem pela API compatível com OpenAI): nota de foto de lugar */
-  async function vision(system, dataUrl, schema, timeout = 20_000) {
+  async function vision(system, dataUrl, schema, timeout = 20_000, { maxTokens = 120, ask = 'Avalie esta foto.' } = {}) {
     if (!keyOf('gemini')) throw new Error('sem provedor com visão')
     const out = await cloud('gemini', {
-      format: schema, options: { temperature: 0, num_predict: 120 },
-      messages: [{ role: 'system', content: system }, { role: 'user', content: [{ type: 'text', text: 'Avalie esta foto.' }, { type: 'image_url', image_url: { url: dataUrl } }] }],
+      format: schema, options: { temperature: 0, num_predict: maxTokens },
+      messages: [{ role: 'system', content: system }, { role: 'user', content: [{ type: 'text', text: ask }, { type: 'image_url', image_url: { url: dataUrl } }] }],
     }, timeout)
     return JSON.parse(out.content)
   }

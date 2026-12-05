@@ -1,4 +1,5 @@
 import { RepromptCard, RepromptHistory } from './Reprompt'
+import { AvailBlock, FitLine, VetoChip, VoiceLine, isRejected, leaderOf as leaderWithVetoes, useVoices } from './VoteExtras'
 import { canGoBack } from '../lib/nav'
 import { AnimatePresence, motion, useAnimationControls } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -74,6 +75,8 @@ export function VotePage() {
   const [cDate, setCDate] = useState('')
   const [cTime, setCTime] = useState('20:00')
   const shake = useAnimationControls()
+  const voices = useVoices(data?.options.map((o) => o.id) ?? [])
+  const needName = () => { nameRef.current?.focus(); shake.start({ x: [0, -8, 8, -5, 5, 0], transition: { duration: 0.4 } }) }
 
   useEffect(() => { if (!voter && me?.name) setVoter(me.name.split(' ')[0]) }, [me, voter])
   useEffect(() => { if (voter) localStorage.setItem('role.voter', voter) }, [voter])
@@ -99,7 +102,7 @@ export function VotePage() {
 
   const total = data?.tally.reduce((a, t) => a + t.count, 0) ?? 0
   const leader = useMemo(() => {
-    const top = data && leaderOf(data.tally)
+    const top = data && leaderWithVetoes(data, data.tally)
     return top ? data!.options.find((o) => o.id === top.placeId) ?? null : null
   }, [data])
   const leaderTime = data && leaderOf(data.timeTally)?.placeId
@@ -189,7 +192,7 @@ export function VotePage() {
           })()}
           {decided && (() => {
             const p = data.options.find((o) => o.id === data.request.decidedPlaceId)
-            return p ? <DecidedExtras place={p} time={data.request.decidedTime} createdAt={data.request.createdAt} text={data.request.text} /> : null
+            return p ? <DecidedExtras place={p} time={data.request.decidedTime} createdAt={data.request.createdAt} text={data.request.text} size={data.request.criteria.groupSize} /> : null
           })()}
           <VoteLocked d={data} />
           <RsvpBlock d={data} voter={voter} />
@@ -240,7 +243,7 @@ export function VotePage() {
                   aria-label={`${decided ? '' : 'Votar em '}${p.name}, ${count} ${count === 1 ? 'voto' : 'votos'}`}
                   data-opt={p.id}
                   onClick={() => !decided && cast(p.id)}
-                  className={cx('relative overflow-hidden rounded-[22px] border p-3 text-left transition-[colors,box-shadow] duration-500', mine ? 'border-accent/70' : 'border-line bg-surface/60', highlight.includes(p.id) && 'shadow-[0_0_0_2px_rgba(198,255,61,0.9),0_0_40px_-6px_rgba(198,255,61,0.55)]')}
+                  className={cx('relative overflow-hidden rounded-[22px] border p-3 text-left transition-[colors,box-shadow] duration-500', mine ? 'border-accent/70' : 'border-line bg-surface/60', isRejected(data, p.id) && 'opacity-60', highlight.includes(p.id) && 'shadow-[0_0_0_2px_rgba(198,255,61,0.9),0_0_40px_-6px_rgba(198,255,61,0.55)]')}
                 >
                   <motion.div className="absolute inset-y-0 left-0 bg-accent/[0.12]" initial={false} animate={{ width: `${pct * 100}%` }} transition={{ type: 'spring', stiffness: 120, damping: 22 }} />
                   {burst?.id === p.id && <div key={burst.at} className="pointer-events-none absolute right-10 top-1/2"><Confetti count={12} radius={46} delay={0} /></div>}
@@ -253,6 +256,8 @@ export function VotePage() {
                       </p>
                       <p className="text-xs text-mute">{p.hood} · {priceLabel(p.price)}{p.curation === 'base' ? ' · sem curadoria' : isCommunity(p) ? ' · comunidade' : ''}{venuesActive.get(p.id)?.sponsored ? ' · patrocinado' : ''}</p>
                       {venuesActive.get(p.id)?.offer && <p className="mt-0.5 text-[11px] text-accent">Oferta pra grupos: {venuesActive.get(p.id)!.offer}</p>}
+                      <FitLine d={data} place={p} />
+                      <VoiceLine v={voices[p.id]} />
                       {(() => {
                         const i = p.shared ?? (p.live ? { r: p.live.rating, c: p.live.count, o: p.live.outdoor, b: p.live.beer, m: p.live.music, g: p.live.groups } : undefined)
                         if (!i) return null
@@ -273,6 +278,7 @@ export function VotePage() {
                           ))}
                         </AnimatePresence>
                       </div>
+                      <VetoChip d={data} placeId={p.id} voter={voter} onNeedName={needName} />
                     </div>
                     <span role="link" tabIndex={0} aria-label={`Ver detalhes de ${p.name}`}
                       onClick={(e) => { e.stopPropagation(); track('vote_place_info', { id: p.id, decided }); nav(`/lugar/${p.id}`) }}
@@ -324,6 +330,8 @@ export function VotePage() {
               </div>
             )}
           </section>
+
+          <AvailBlock d={data} voter={voter} onNeedName={needName} onPropose={(day) => { setCDate(day); setCustomOpen(true) }} />
 
           <p className="mt-5 flex items-center justify-center gap-1.5 text-xs text-faint">
             {live && <Radio size={12} className="text-accent" />}

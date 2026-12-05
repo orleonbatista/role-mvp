@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { Lock, MapPinPlus, MessagesSquare, Unlock, Wand2, X } from 'lucide-react'
-import { editOption, setRepromptAllowed, setVoters } from '../data/remote'
+import { Lock, MapPinPlus, MessagesSquare, Unlock, Wand2, X, Gift } from 'lucide-react'
+import { editOption, setRepromptAllowed, setVoters, pushOffersOff } from '../data/remote'
 import { useToast } from '../ui/Toast'
 import { confirmSheet } from '../ui/Confirm'
 import { cx } from '../ui/primitives'
@@ -44,6 +44,11 @@ export function VoteSetup({ d }: { d: RequestDetail }) {
     if (await setRepromptAllowed(d.request.id, !reprompt)) { track('vote_reprompt_toggle', { on: !reprompt }); toast(!reprompt ? 'A turma pode pedir outras opções pra IA' : 'Só você mexe nas opções agora'); refresh() }
     else toast('Sem conexão com o servidor agora.')
   }
+  const offers = !d.extra?.offersOff
+  async function toggleOffers() {
+    if (await pushOffersOff(d.request.id, offers)) { track('vote_offers_toggle', { on: !offers }); toast(offers ? 'Casas não mandam mais ofertas nesta votação' : 'Casas verificadas do bairro podem mandar oferta'); refresh() }
+    else toast('Sem conexão com o servidor agora.')
+  }
   const fromTurma = (d.extra?.reprompts ?? []).filter((r) => r.added.length)
   return (
     <section className="mx-5 mt-5 rounded-[24px] border border-line bg-surface p-4">
@@ -72,6 +77,15 @@ export function VoteSetup({ d }: { d: RequestDetail }) {
       {fromTurma.length >= 2 && (
         <button onClick={() => { track('reprompt_redo', { n: fromTurma.length }); nav(`/novo?t=${encodeURIComponent(`${d.request.text}. ${fromTurma.map((r) => r.text).join(', ')}`)}${d.extra?.groupId ? `&turma=${d.extra.groupId}` : ''}`) }}
           className="mt-2 flex h-10 w-full items-center justify-center gap-2 rounded-full border border-line text-[13px]">Refazer o pedido com o que a turma pediu</button>
+      )}
+      {voters === 'link' && (
+        <button onClick={toggleOffers} className={cx('mt-3 flex w-full items-center gap-3 rounded-[16px] p-3 text-left', offers ? 'bg-accent/[0.08]' : 'bg-white/[0.03]')}>
+          <Gift size={16} className={cx('shrink-0', offers ? 'text-accent' : 'text-mute')} />
+          <span className="flex-1">
+            <span className="block text-[14px]">{offers ? 'Casas do bairro podem mandar oferta' : 'Sem ofertas de casas'}</span>
+            <span className="block text-[12px] text-mute">{offers ? 'Casa verificada vê só o tipo de rolê (sem nomes) e pode pôr uma oferta como opção. Toque pra desligar' : 'Toque pra receber ofertas de casas verificadas'}</span>
+          </span>
+        </button>
       )}
       <button onClick={toggleVoters} className={cx('mt-3 flex w-full items-center gap-3 rounded-[16px] p-3 text-left', voters === 'amigos' ? 'bg-accent/[0.08]' : 'bg-white/[0.03]')}>
         {voters === 'amigos' ? <Lock size={16} className="shrink-0 text-accent" /> : <Unlock size={16} className="shrink-0 text-mute" />}

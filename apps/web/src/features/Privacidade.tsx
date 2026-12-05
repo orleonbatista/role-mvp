@@ -19,6 +19,7 @@ export function PrivacidadePage() {
           <p><b className="font-medium">Perfil:</b> nome, @, gosto (estilos e vibes) e sua região arredondada a ~1 km. Nunca o endereço, o CEP ou a localização exata.</p>
           <p><b className="font-medium">Conta Google (se você entrar com ela):</b> e-mail e o identificador da conta, só pra você entrar de outro celular.</p>
           <p><b className="font-medium">O que você faz no app:</b> pedidos, votos, sugestões, avaliações de lugares ("quem foi"), lugares que indicou e as turmas de que participa.</p>
+          <p><b className="font-medium">Check-in e dias livres:</b> quando você faz check-in num lugar (o app confere o GPS na hora, sem guardar a posição) e os dias que marca como livres numa votação.</p>
           <p><b className="font-medium">Uso:</b> eventos anônimos de navegação (telas, cliques principais) pra melhorar o app.</p>
         </S>
         <S t="Pra quê">
@@ -28,6 +29,8 @@ export function PrivacidadePage() {
         <S t="Quem vê o quê">
           <p>Seu nome aparece pra quem participa das mesmas votações e turmas, e junto das suas avaliações públicas. Gosto e região não aparecem pra ninguém.</p>
           <p>Comentários passam por moderação automática antes de ficarem públicos. Veja as <a href="regras" className="text-accent">regras da comunidade</a>.</p>
+          <p><b className="font-medium">Votação:</b> “não topo” e dias livres aparecem com o nome que você usou pra votar. A compatibilidade (“combina com 3 de 5 da turma”) usa os estilos do perfil de quem participa, sem mostrar de quem é cada gosto.</p>
+          <p><b className="font-medium">Casas verificadas:</b> veem só o tipo de rolê das votações abertas no bairro delas (ocasião, tamanho do grupo, estilo, sem nomes e sem o texto do pedido) e podem mandar uma oferta. Quem cria a votação pode desligar isso.</p>
           <p><b className="font-medium">Convites com lista de presença:</b> o nome que você digita ao confirmar aparece pra quem abrir o mesmo convite.</p>
         </S>
         <S t="Onde fica">

@@ -185,6 +185,13 @@ const NICHE_REASON: Record<Niche, string> = {
 
 const OCC_PHRASE: Record<Occasion, string> = { aniversario: 'aniversário', date: 'date', amigos: 'ir com amigos', trabalho: 'happy hour', esquenta: 'esquenta', solo: 'ir sozinho' }
 
+let MENUS: Record<string, string> = {}
+let PERSONAL: (id: string) => number = () => 0
+/** índice dos cardápios (lugar → itens em minúsculas), carregado do servidor quando há conexão */
+export const setMenus = (m: Record<string, string>) => { MENUS = m }
+/** preferência pessoal (-1..1) por lugar, do "este ou aquele" */
+export const setPersonal = (f: (id: string) => number) => { PERSONAL = f }
+
 export const isVague = (c: Criteria) => !c.occasion && !c.niches.length && !c.vibes.length && !c.tags.length
 
 export function rank(places: Place[], c: Criteria, profile?: Profile | null): Ranked[] {
@@ -293,6 +300,16 @@ export function rank(places: Place[], c: Criteria, profile?: Profile | null): Ra
         if (L.rating >= 4.5 && (L.count ?? 0) >= 100) why.push([1.7, `Nota ${L.rating.toFixed(1).replace('.', ',')} no Google (${(L.count ?? 0) >= 1000 ? `${((L.count ?? 0) / 1000).toFixed(1).replace('.', ',')} mil` : L.count})`])
       }
     }
+
+    // cardápio lido pela IA (N14): o termo pedido que o catálogo não cobre ("omakase", "pastel de feira") está no cardápio
+    const menu = MENUS[place.id]
+    if (menu) for (const t of c.unmet) {
+      const k = t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      if (k.length >= 3 && menu.normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(k)) { score += 3; why.push([3, `Tem ${t} no cardápio`]); break }
+    }
+    // ranking pessoal "este ou aquele" (N6): lugar que a pessoa prefere sobe um pouco nos pedidos dela
+    const pref = PERSONAL(place.id)
+    if (pref) { score += pref * 1.2; if (pref > 0.5) why.push([1.3, 'Está no topo do seu ranking pessoal']) }
 
     score += (place.rating - 8) * 1.5
     if (place.rating >= 8.8) why.push([1.2, place.source === 'google' ? `Nota ${(place.rating / 2).toFixed(1)} no Google (${place.ratingCount})` : `Nota ${place.rating.toFixed(1)} na comunidade`])

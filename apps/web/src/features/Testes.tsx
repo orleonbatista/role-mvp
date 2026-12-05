@@ -1,4 +1,4 @@
-import { apiBase } from '../data/remote'
+import { apiBase, adminAnchors, setAnchor } from '../data/remote'
 import { motion } from 'motion/react'
 import { useEffect, useState } from 'react'
 import { Cpu, Database, Download, MessageSquareHeart, Store } from 'lucide-react'
@@ -386,6 +386,7 @@ function ApisCard({ apis }: { apis: { month: Record<string, number>; today: Reco
 function UsersCard() {
   const qc = useQueryClient()
   const users = useQuery({ queryKey: ['admin-users'], queryFn: adminUsers, staleTime: 15_000 })
+  const anch = useQuery({ queryKey: ['admin-anchors'], queryFn: adminAnchors, staleTime: 15_000 })
   const toast = useToast()
   return (
     <section className="mt-7">
@@ -408,6 +409,16 @@ function UsersCard() {
                   <option value="usuario">usuário</option><option value="curador">curador</option>
                 </select>
               ) : <span className="text-[11px] text-faint">usuário</span>}
+            {/* curador-âncora (N17): referência de um bairro ou cena, aparece no selo e na Home */}
+            <button aria-label={`Âncora: ${u.name}`} onClick={async () => {
+              const cur = anch.data?.[u.device] ?? ''
+              const area = window.prompt('Curador-âncora de qual bairro ou cena? (vazio tira)', cur)
+              if (area === null) return
+              const ok = await setAnchor(u.device, area.trim())
+              toast(ok ? (area.trim() ? `Âncora: ${area.trim()}` : 'Âncora removida') : 'Não deu pra salvar'); qc.invalidateQueries({ queryKey: ['admin-anchors'] })
+            }} className={cx('h-9 rounded-full border px-2.5 text-[11px]', anch.data?.[u.device] ? 'border-accent/50 text-accent' : 'border-line text-faint')}>
+              {anch.data?.[u.device] ?? 'âncora'}
+            </button>
           </div>
         ))}
       </div>

@@ -31,6 +31,13 @@ nitidez e luz contam. "serve"=false se for cardápio/print/meme/documento, se n�
 ou se o foco for o rosto de pessoas identificáveis. "motivo": até 8 palavras em português.`
 const PHOTO_SCHEMA = { type: 'object', properties: { nota: { type: 'number' }, serve: { type: 'boolean' }, motivo: { type: 'string' } }, required: ['nota', 'serve', 'motivo'] }
 hooks.scorePhoto = (dataUrl) => llm.vision(PHOTO_SYSTEM, dataUrl, PHOTO_SCHEMA, 25_000)
+// cardápio da casa (N14): foto do cardápio → itens (nome, preço, categoria) pra busca por prato
+const MENU_SYSTEM = `Você lê a foto de um cardápio de bar/restaurante no app rolê e lista os itens que dá pra ler.
+Para cada item: "nome" como está escrito (sem descrição longa), "preco" em reais (número, sem "R$"; 0 se não houver),
+"categoria" curta (ex.: drinks, cervejas, entradas, pratos, sushi, sobremesas). Ignore textos que não são itens (endereço, wi-fi, avisos).
+Se a foto não for um cardápio, devolva itens vazio.`
+const MENU_SCHEMA = { type: 'object', properties: { itens: { type: 'array', items: { type: 'object', properties: { nome: { type: 'string' }, preco: { type: 'number' }, categoria: { type: 'string' } }, required: ['nome'] } } }, required: ['itens'] }
+hooks.readMenu = (dataUrl) => llm.vision(MENU_SYSTEM, dataUrl, MENU_SCHEMA, 45_000, { maxTokens: 4000, ask: 'Liste os itens deste cardápio.' })
 hooks.notify = (e) => {
   const now = Date.now()
   for (const s of pushSubsOf(e.to)) {

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AtSign, BadgeCheck, Gift, Store, Users } from 'lucide-react'
-import { allPlacePhotos, claimVenue, deletePlacePhoto, saveVenue, uploadPlacePhoto, venueOf, venueReport, type Venue } from '../data/remote'
+import { venueLeads, venueOffer, allPlacePhotos, claimVenue, deletePlacePhoto, saveVenue, uploadPlacePhoto, venueOf, venueReport, type Venue } from '../data/remote'
 import { shrink } from './GroupPanel'
 import { Camera, Trash2 } from 'lucide-react'
 import type { Place } from '../lib/types'
@@ -9,6 +9,7 @@ import { Sheet } from '../ui/Sheet'
 import { Button } from '../ui/primitives'
 import { useToast } from '../ui/Toast'
 import { track } from '../lib/track'
+import { occasionLabel, nicheLabel, timeAgo } from '../lib/labels'
 
 const input = 'h-12 w-full rounded-2xl border border-line bg-white/[0.03] px-4 text-[14px] outline-none placeholder:text-faint focus:border-accent'
 
@@ -35,6 +36,7 @@ export function VenueSection({ place }: { place: Place }) {
           {v.mine && <button onClick={() => setEdit(true)} className="mt-3 text-[13px] text-mute underline underline-offset-4">Editar página e ver resultados</button>}
         </div>
       )}
+      {verified && v.mine && <LeadsBlock place={place} />}
       {!verified && v.status === 'pendente' && v.mine && <p className="text-[13px] text-mute">Verificação da sua casa em andamento: a gente liga no telefone do Google pra confirmar.</p>}
       {!verified && !(v.status === 'pendente' && v.mine) && (
         <button onClick={() => setClaim(true)} className="flex items-center gap-2 text-[13px] text-mute underline-offset-4 hover:underline"><Store size={14} />É dono(a) ou gerente? Reivindique a página da casa</button>
@@ -131,6 +133,47 @@ function OwnerPhotos({ place }: { place: Place }) {
           }} />
         </label>
       )}
+    </div>
+  )
+}
+
+
+/** N8: mural da casa: turmas decidindo agora no bairro da casa (sem nomes nem texto do pedido).
+ *  A casa manda uma oferta, que entra na votação como opção marcada "Oferta da casa" (até 2 casas por votação). */
+function LeadsBlock({ place }: { place: Place }) {
+  const qc = useQueryClient()
+  const toast = useToast()
+  const q = useQuery({ queryKey: ['venue-leads', place.id], queryFn: () => venueLeads(place.id, place.hood), staleTime: 60_000, enabled: !!place.hood })
+  const [to, setTo] = useState<string | null>(null)
+  const [text, setText] = useState('')
+  const list = q.data ?? []
+  return (
+    <div className="mt-3 rounded-[22px] border border-accent/25 p-4">
+      <p className="text-[15px]">Turmas decidindo perto de você</p>
+      <p className="mt-0.5 text-[12px] text-mute">Votações abertas em {place.hood} nos últimos 7 dias. Mande uma oferta: ela entra como opção na votação da turma.</p>
+      <div className="mt-3 grid gap-2">
+        {q.isLoading && <p className="text-[12px] text-faint">Carregando…</p>}
+        {!q.isLoading && !list.length && <p className="text-[12px] text-faint">Nenhuma turma decidindo no seu bairro agora.</p>}
+        {list.map((l) => (
+          <div key={l.id} className="rounded-2xl bg-white/[0.04] p-3 text-[13px]">
+            <p>{[l.occasion && occasionLabel(l.occasion as never), l.groupSize ? `${l.groupSize} pessoas` : null, l.budget ? `até R$ ${l.budget}` : null].filter(Boolean).join(' · ') || 'Rolê em grupo'}</p>
+            <p className="mt-0.5 text-[11px] text-mute">{[...l.niches.map((n) => nicheLabel(n as never)), ...l.times.slice(0, 2)].join(' · ')}{l.niches.length || l.times.length ? ' · ' : ''}{timeAgo(l.at)}</p>
+            {l.offered || l.inVote ? <p className="mt-1.5 text-[12px] text-accent">{l.offered ? 'Oferta enviada' : 'Sua casa já está na votação'}</p>
+              : <button onClick={() => { setTo(l.id); setText(text || '') }} className="mt-1.5 text-[12px] font-medium text-accent">Mandar oferta →</button>}
+          </div>
+        ))}
+      </div>
+      <Sheet open={!!to} onClose={() => setTo(null)}>
+        <p className="font-serif text-[24px] leading-tight">Oferta pra essa turma</p>
+        <p className="mt-1 text-[13px] text-mute">Curta e concreta. Ex.: “mesa reservada + 1 rodada de chope por conta da casa”. Sem links.</p>
+        <input className={`${input} mt-3`} value={text} maxLength={120} onChange={(e) => setText(e.target.value)} placeholder="Sua oferta" />
+        <Button size="lg" className="mt-3 w-full" disabled={text.trim().length < 5} onClick={async () => {
+          const r = await venueOffer(place.id, to!, text.trim(), place.name)
+          if (!r?.ok) { toast('Não entrou: a votação pode estar cheia ou já tem ofertas'); return }
+          track('venue_offer', { id: place.id }); setTo(null); toast('Oferta enviada: a turma já vê na votação')
+          await qc.invalidateQueries({ queryKey: ['venue-leads', place.id] })
+        }}>Enviar oferta</Button>
+      </Sheet>
     </div>
   )
 }

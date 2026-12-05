@@ -1,4 +1,7 @@
 import { PlaceVideos } from './PlaceVideos'
+import { CheckinBlock, MenuBlock, VoicesBlock, WeeklyPick } from './PlaceExtras'
+import { affiliate } from '../data/trilhas'
+import { placeCheckins, venueOf } from '../data/remote'
 import { Navigation as NavIcon } from 'lucide-react'
 import { OpenInSheet } from './OpenIn'
 import { PlaceSummaryCard } from './PlaceSummary'
@@ -48,6 +51,9 @@ export function PlacePage() {
   const [light, setLight] = useState<{ items: LightItem[]; at: number } | null>(null) // foto aberta na moldura
   const groupN = Number(sp.get('n')) || undefined
   const community = useQuery({ queryKey: ['place-reviews', id], queryFn: () => placeReviews(id), staleTime: 30_000 })
+  const venue = useQuery({ queryKey: ['venue', id], queryFn: () => venueOf(id), staleTime: 60_000 })
+  const checks = useQuery({ queryKey: ['checkins', id], queryFn: () => placeCheckins(id), staleTime: 60_000 })
+  const been = new Set(checks.data?.pids ?? [])
   const cr = community.data
   const nav = useNavigate()
   const { data, isError } = usePlace(id)
@@ -82,7 +88,7 @@ export function PlacePage() {
 
   const isEvent = place.kind === 'evento'
   const footer = place.ticketUrl
-    ? <a href={place.ticketUrl} target="_blank" rel="noreferrer" onClick={() => track('ticket_click', { id: place.id })}
+    ? <a href={affiliate(place.ticketUrl)} target="_blank" rel="noreferrer" onClick={() => track('ticket_click', { id: place.id })}
         className="inline-flex h-14 w-full items-center justify-center gap-2 rounded-full bg-accent text-[15px] font-medium text-accent-ink shadow-[0_8px_30px_-8px_rgba(198,255,61,0.55)] active:scale-[0.98]">
         <Ticket size={16} />Ingresso · {priceLabel(place.price)}
       </a>
@@ -158,6 +164,7 @@ export function PlacePage() {
             {place.tags.map((t) => <Tag key={t}>{({ vegano: 'opção vegana', samba: 'samba', pet: 'pet friendly', acessivel: 'acessível', karaoke: 'karaokê' } as Record<string, string>)[t] ?? t}</Tag>)}
           </div>
 
+          <VoicesBlock place={place} />
           {place.highlights.length > 0 && <h2 className="mb-3 mt-8 text-[13px] uppercase tracking-[0.14em] text-mute">Por que ir</h2>}
           <ul className="grid gap-2">
             {place.highlights.map((h, i) => (
@@ -223,6 +230,7 @@ export function PlacePage() {
                 {sync?.curator && <button onClick={() => setRecur(true)} className="font-medium text-accent">Recurar</button>}
               </span>
             )}
+            <WeeklyPick place={place} />
             {/* curadoria direto daqui (antes só pelo menu do Perfil); curador vê como ação principal */}
             {base && <Link to={`/indicar?id=${encodeURIComponent(place.id)}`} onClick={() => track('curate_from_place', { id: place.id })}
               className={cx('hit flex items-center gap-2 text-[13px] underline-offset-4 hover:underline', sync?.curator ? 'font-medium text-accent' : 'text-mute')}>
@@ -235,6 +243,8 @@ export function PlacePage() {
           <RatePlaceSheet place={rate ? place : null} onClose={() => setRate(false)} />
           <Lightbox items={light?.items ?? []} start={light ? light.at : null} onClose={() => setLight(null)} />
           {place.kind !== 'evento' && !community.isLoading && <PlaceSummaryCard place={place} live={live.data} communityCount={cr?.count ?? 0} />}
+          <CheckinBlock place={place} />
+          {place.kind !== 'evento' && <MenuBlock place={place} canUpload={!!sync?.curator || !!venue.data?.mine && venue.data.status === 'verificada'} />}
           {place.kind !== 'evento' && <VenueSection place={place} />}
           {place.kind !== 'evento' && <PlaceVideos placeId={place.id} />}
 
@@ -254,6 +264,7 @@ export function PlacePage() {
                 <div className="flex items-center gap-2">
                   <Link to={`/u/${r.pid}`} className="flex items-center gap-2"><Avatar name={r.name} hue={r.hue ?? 200} size={24} />
                   <span className="text-[13px]">{r.name}</span></Link>
+                  {been.has(r.pid) && <span className="rounded-full bg-accent/15 px-1.5 py-0.5 text-[10px] text-accent">esteve lá</span>}
                   <span className="ml-auto text-xs text-mute">{VERDICT_LABEL[r.verdict]} · {timeAgo(r.at)}</span>
                   {r.note && <ReportButton kind="review" id={r.id} />}
                 </div>

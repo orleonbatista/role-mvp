@@ -70,6 +70,10 @@ const InboxPage = lazy(() => retryImport(() => import('../features/Inbox').then(
 const FerramentasPage = lazy(() => retryImport(() => import('../features/Ferramentas').then((m) => ({ default: m.FerramentasPage }))))
 const ListPage = lazy(() => retryImport(() => import('../features/Social').then((m) => ({ default: m.ListPage }))))
 const QuickSearch = lazy(() => retryImport(() => import('../features/QuickSearch').then((m) => ({ default: m.QuickSearch }))))
+const SemanaPage = lazy(() => retryImport(() => import('../features/Explore').then((m) => ({ default: m.SemanaPage }))))
+const AgoraPage = lazy(() => retryImport(() => import('../features/Explore').then((m) => ({ default: m.AgoraPage }))))
+const CompararPage = lazy(() => retryImport(() => import('../features/Explore').then((m) => ({ default: m.CompararPage }))))
+const DiarioPage = lazy(() => retryImport(() => import('../features/Explore').then((m) => ({ default: m.DiarioPage }))))
 const TestesPage = lazy(() => retryImport(() => import('../features/Testes').then((m) => ({ default: m.TestesPage }))))
 
 const TAB_ROUTES = ['/', '/amigos', '/turmas', '/perfil']
@@ -98,7 +102,7 @@ export function App() {
   // a abertura mostra a marca por pelo menos ~0,5 s: sem isso a tela de carregamento piscava e parecia não existir
   const [booted, setBooted] = useState(false)
   useEffect(() => { const t = setTimeout(() => setBooted(true), 500); return () => clearTimeout(t) }, [])
-  const isPublic = ['/curados', '/l/', '/k/', '/a/', '/t/', '/u/', '/lista/', '/ferramentas', '/r/', '/s/', '/e/', '/p/', '/lugar/', '/avaliar/', '/divulgar', '/indicar', '/fundador', '/testes', '/privacidade', '/regras'].some((p) => location.pathname.startsWith(p))
+  const isPublic = ['/curados', '/l/', '/k/', '/a/', '/t/', '/u/', '/lista/', '/ferramentas', '/r/', '/s/', '/e/', '/p/', '/lugar/', '/avaliar/', '/divulgar', '/indicar', '/fundador', '/testes', '/privacidade', '/regras', '/semana'].some((p) => location.pathname.startsWith(p))
   const needsOnboarding = !isLoading && !profile?.onboarded && !location.pathname.startsWith('/onboarding') && !isPublic
   // /perfil/ (com barra no fim, como o GitHub Pages serve as rotas fixas) vira /perfil: antes a barra inferior sumia
   // nessas telas porque a rota não batia
@@ -131,7 +135,7 @@ export function App() {
                     ['/onboarding', <Onboarding />], ['/novo', <NewRequest />], ['/pedido/:id', <Results />], ['/r/:id', <VotePage />],
                     ['/lugar/:id', <PlacePage />], ['/avaliar/:id', <ReviewPage />], ['/perfil', <ProfilePage />], ['/testes', <TestesPage />],
                     ['/s/:id', <SuggestPage />], ['/i/:id', <ImportSuggestion />],
-                    ['/e/:id', <EventInvite />], ['/divulgar', <DivulgarPage />], ['/c/:id', <ImportSubmission />], ['/p/:handle', <CreatorPage />], ['/indicar', <IndicarPage />], ['/fundador', <FundadorPage />], ['/privacidade', <PrivacidadePage />], ['/regras', <RegrasPage />], ['/turmas', <TurmasPage />], ['/t/:token', <JoinTurmaPage />], ['/a/:token', <AppInvitePage />], ['/l/:id', <BringPage />], ['/k/:id', <PartyPage />], ['/buscar', <QuickSearch />], ['/curados', <CuratedPage />], ['/curadores', <CuratorsPage />], ['/amigos', <SocialPage />], ['/u/:pid', <PersonPage />], ['/lista/:id', <ListPage />], ['/notificacoes', <InboxPage />], ['/ferramentas', <FerramentasPage />],
+                    ['/e/:id', <EventInvite />], ['/divulgar', <DivulgarPage />], ['/c/:id', <ImportSubmission />], ['/p/:handle', <CreatorPage />], ['/indicar', <IndicarPage />], ['/fundador', <FundadorPage />], ['/privacidade', <PrivacidadePage />], ['/regras', <RegrasPage />], ['/turmas', <TurmasPage />], ['/t/:token', <JoinTurmaPage />], ['/a/:token', <AppInvitePage />], ['/l/:id', <BringPage />], ['/k/:id', <PartyPage />], ['/buscar', <QuickSearch />], ['/curados', <CuratedPage />], ['/curadores', <CuratorsPage />], ['/amigos', <SocialPage />], ['/u/:pid', <PersonPage />], ['/lista/:id', <ListPage />], ['/notificacoes', <InboxPage />], ['/ferramentas', <FerramentasPage />], ['/semana', <SemanaPage />], ['/agora', <AgoraPage />], ['/comparar', <CompararPage />], ['/diario', <DiarioPage />],
                   ].map(([path, el]) => (
                     <Route key={path as string} path={path as string} element={<RouteError><Suspense fallback={<Fallback />}>{el}</Suspense></RouteError>} />
                   ))}
