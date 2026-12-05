@@ -513,6 +513,16 @@ export type FeedItem = { kind: 'review'; who: PersonCard; placeId: string; place
   | { kind: 'decided'; who: PersonCard; placeId: string; placeName: string | null; at: number }
   | { kind: 'request' | 'voted'; who: PersonCard; requestId: string; text: string; at: number }
 /** "quem leva o quê" compartilhado por link */
+export interface Party { id: string; title: string; when: string; where: string; note: string; hue: number; theme: string; at: number; mine: boolean; owner: { name: string; pid: string }
+  counts: { vou: number; talvez: number; nao: number }; me: { name: string; status: RsvpStatus; plus: number } | null
+  guests: { key?: string; name: string; status: RsvpStatus; plus: number; me: boolean; at: number }[] }
+export type RsvpStatus = 'vou' | 'talvez' | 'nao'
+export interface PartyMine { id: string; title: string; when: string; where: string; at: number; going: number }
+export const createParty = (p: { title: string; when?: string; where?: string; note?: string; hue: number; theme?: string }) => call<{ ok: boolean; id: string }>('POST', '/api/party', p)
+export const getParty = (id: string) => call<Party>('GET', `/api/party/${id}`, undefined, { timeout: 6000 })
+export const myParties = () => call<PartyMine[]>('GET', '/api/party/mine', undefined, { timeout: 6000 })
+export const rsvpParty = (id: string, b: { name: string; status: RsvpStatus; plus: number }) => call<Party>('POST', `/api/party/${id}/rsvp`, b)
+export const removeGuest = (id: string, key: string) => call<Party>('POST', `/api/party/${id}/remove`, { key })
 export interface BringList { id: string; title: string; mine: boolean; owner: { name: string; pid: string }; updatedAt: number; items: { i: number; what: string; who: string | null; pid: string | null; me: boolean }[] }
 export const createBring = (title: string, items: string[]) => call<{ ok: boolean; id: string }>('POST', '/api/bring', { title, items })
 export const getBring = (id: string) => call<BringList>('GET', `/api/bring/${id}`, undefined, { timeout: 6000 })

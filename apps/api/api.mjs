@@ -120,6 +120,8 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS ix_sess_dev ON sessions(device);
   -- rede social: amizades (pedido → aceite), bloqueios, listas de curadoria e chat da turma
   CREATE TABLE IF NOT EXISTS friendships (a TEXT NOT NULL, b TEXT NOT NULL, status TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (a, b));
+  CREATE TABLE IF NOT EXISTS parties (id TEXT PRIMARY KEY, device TEXT NOT NULL, data TEXT NOT NULL, at INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS party_guests (party_id TEXT NOT NULL, device TEXT NOT NULL, name TEXT NOT NULL, status TEXT NOT NULL, plus INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, PRIMARY KEY (party_id, device));
   CREATE TABLE IF NOT EXISTS bring (id TEXT PRIMARY KEY, device TEXT NOT NULL, title TEXT NOT NULL, items TEXT NOT NULL, at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS invites (token TEXT PRIMARY KEY, device TEXT NOT NULL UNIQUE, at INTEGER NOT NULL, uses INTEGER NOT NULL DEFAULT 0);
   CREATE TABLE IF NOT EXISTS blocks (device TEXT NOT NULL, blocked TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (device, blocked));
@@ -835,7 +837,7 @@ function handlePeople(method, path, body, device, now) {
       db.prepare('DELETE FROM feedback WHERE device = ?').run(device)
       db.prepare('DELETE FROM leads WHERE device = ?').run(device)
       db.prepare('DELETE FROM events WHERE device = ?').run(device)
-      for (const t of ['slots', 'rsvps', 'push_subs', 'sessions', 'blocks', 'lists']) db.prepare(`DELETE FROM ${t} WHERE device = ?`).run(device)
+      for (const t of ['slots', 'rsvps', 'push_subs', 'sessions', 'blocks', 'lists', 'party_guests', 'parties']) db.prepare(`DELETE FROM ${t} WHERE device = ?`).run(device)
       db.prepare('DELETE FROM friendships WHERE a = ? OR b = ?').run(device, device); db.prepare('DELETE FROM inbox WHERE device = ?').run(device); blob.del(`avatars/${pseudo(device)}.jpg`); db.prepare("UPDATE group_messages SET name = 'Alguém' WHERE device = ?").run(device)
       db.prepare("UPDATE messages SET voter = 'Alguém' WHERE device = ?").run(device)
       db.exec('COMMIT')
@@ -1438,6 +1440,60 @@ export function handleApi(method, path, req, body) {
     db.prepare('UPDATE bring SET items = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(items), now, b.id)
     b.updated_at = now
     return view()
+  }
+  // convite com flyer: o evento vive no servidor e quem abre o link confirma presença (lista de presença do dono)
+  if (write && path === '/api/party') {
+    if (!qp.getUser.get(device)) return bad('perfil', 403)
+    if (db.prepare('SELECT COUNT(*) n FROM parties WHERE device = ? AND at > ?').get(device, now - 86_400_000).n >= 20) return bad('rate_limited', 429)
+    const title = str(body.title, 60).trim()
+    if (title.length < 2) return bad('title')
+    const data = { title, when: str(body.when, 40).trim(), where: str(body.where, 60).trim(), note: str(body.note, 90).trim(), hue: int(body.hue, 82) % 360, theme: str(body.theme, 12) }
+    const id = `k-${randomBytes(6).toString('hex')}`
+    db.prepare('INSERT INTO parties (id, device, data, at) VALUES (?, ?, ?, ?)').run(id, device, JSON.stringify(data), now)
+    return ok({ ok: true, id })
+  }
+  if (method === 'GET' && path === '/api/party/mine') {
+    const rows = db.prepare('SELECT id, data, at FROM parties WHERE device = ? ORDER BY at DESC LIMIT 30').all(device)
+    return ok(rows.map((r) => {
+      const n = db.prepare("SELECT COUNT(*) n, COALESCE(SUM(plus), 0) p FROM party_guests WHERE party_id = ? AND status = 'vou'").get(r.id)
+      return { id: r.id, ...parse(r.data), at: r.at, going: Number(n.n) + Number(n.p) }
+    }))
+  }
+  if ((m = path.match(/^\/api\/party\/(k-[a-f0-9]{12})(?:\/(rsvp|remove))?$/))) {
+    const pt = db.prepare('SELECT * FROM parties WHERE id = ?').get(m[1])
+    if (!pt) return bad('not_found', 404)
+    const mine = pt.device === device
+    const view = () => {
+      const gs = db.prepare('SELECT device, name, status, plus, at FROM party_guests WHERE party_id = ? ORDER BY at').all(pt.id)
+      const count = (s) => gs.filter((g) => g.status === s).reduce((a, g) => a + 1 + Number(g.plus), 0)
+      const me = gs.find((g) => g.device === device)
+      return ok({ id: pt.id, ...parse(pt.data), at: pt.at, mine, owner: { name: userName(pt.device) ?? 'Alguém', pid: pseudo(pt.device) },
+        counts: { vou: count('vou'), talvez: count('talvez'), nao: count('nao') },
+        me: me ? { name: me.name, status: me.status, plus: Number(me.plus) } : null,
+        // quem confirmou é visível pra todos (só nome); o dono vê também "talvez" e "não vou" e pode tirar alguém
+        guests: gs.filter((g) => mine || g.status !== 'nao').map((g) => ({ key: mine ? pseudo(g.device) : undefined, name: g.name, status: g.status, plus: Number(g.plus), me: g.device === device, at: g.at })) })
+    }
+    if (method === 'GET' && !m[2]) return view()
+    if (!write || !m[2]) return bad('method', 405)
+    if (m[2] === 'rsvp') {
+      const status = ['vou', 'talvez', 'nao'].includes(body.status) ? body.status : null
+      if (!status) return bad('status')
+      const name = (str(body.name, 40).trim() || userName(device) || '').replace(/\s+/g, ' ')
+      if (name.length < 2) return bad('name')
+      const had = db.prepare('SELECT status FROM party_guests WHERE party_id = ? AND device = ?').get(pt.id, device)
+      if (!had && db.prepare('SELECT COUNT(*) n FROM party_guests WHERE party_id = ?').get(pt.id).n >= 300) return bad('cheio', 409)
+      if (!had && db.prepare('SELECT COUNT(*) n FROM party_guests WHERE device = ? AND at > ?').get(device, now - 3_600_000).n >= 30) return bad('rate_limited', 429)
+      const plus = Math.max(0, Math.min(5, int(body.plus, 0)))
+      db.prepare('INSERT OR REPLACE INTO party_guests (party_id, device, name, status, plus, at) VALUES (?, ?, ?, ?, ?, ?)').run(pt.id, device, name, status, status === 'nao' ? 0 : plus, now)
+      if (!mine && status === 'vou' && had?.status !== 'vou') notify({ to: [pt.device], from: device, key: `party-${pt.id}`, title: `${name} confirmou presença`, body: parse(pt.data)?.title ?? 'Seu convite', url: `k/${pt.id}` })
+      return view()
+    }
+    if (m[2] === 'remove') {
+      if (!mine) return bad('not_owner', 403)
+      const g = db.prepare('SELECT device FROM party_guests WHERE party_id = ?').all(pt.id).find((x) => pseudo(x.device) === str(body.key, 40))
+      if (g) db.prepare('DELETE FROM party_guests WHERE party_id = ? AND device = ?').run(pt.id, g.device)
+      return view()
+    }
   }
   // convite pro app: link pessoal; quem entra por ele vira amigo de quem convidou
   if (write && path === '/api/invites') {

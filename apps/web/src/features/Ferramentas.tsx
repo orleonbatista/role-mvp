@@ -12,7 +12,8 @@ import { useProfile } from '../lib/api'
 import { track } from '../lib/track'
 import type { ConviteCard } from '../lib/storyCard'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { bringAction, createBring, getBring, myInvite } from '../data/remote'
+import { bringAction, createBring, createParty, getBring, myInvite, myParties } from '../data/remote'
+import { partyCard } from './Party'
 import { appInviteUrl, bringUrl, shareLink } from '../lib/share'
 
 /* Caixa de ferramentas do rolê: tudo que ajuda a sair com a galera, sem precisar criar votação nem turma. */
@@ -20,8 +21,8 @@ import { appInviteUrl, bringUrl, shareLink } from '../lib/share'
 type Tool = 'conta' | 'flyer' | 'post' | 'zap' | 'encontro' | 'leva' | 'sorteio'
 const TOOLS: { id: Tool; title: string; text: string; icon: typeof Receipt }[] = [
   { id: 'conta', title: 'Dividir a conta', text: 'Valor por pessoa, 10% opcional e Pix copia e cola', icon: Receipt },
-  { id: 'flyer', title: 'Convite com flyer', text: 'Arte de Story com título, data e lugar', icon: Image },
-  { id: 'post', title: 'Post pro Instagram', text: 'A mesma arte no formato do feed (4:5)', icon: Sparkles },
+  { id: 'flyer', title: 'Convite com flyer', text: 'Arte de Story com QR e lista de presença', icon: Image },
+  { id: 'post', title: 'Post pro Instagram', text: 'Arte 4:5 pro feed, também com lista de presença', icon: Sparkles },
   { id: 'zap', title: 'Link pro WhatsApp', text: 'Mensagem pronta num link que abre o zap', icon: MessageCircle },
   { id: 'encontro', title: 'Ponto de encontro', text: 'Manda onde você está como link do mapa', icon: LocateFixed },
   { id: 'leva', title: 'Quem leva o quê', text: 'Lista pra churrasco, piquenique ou festa', icon: ClipboardList },
@@ -66,26 +67,61 @@ export function FerramentasPage() {
 
 function FlyerTool({ open, onClose, format }: { open: boolean; onClose: () => void; format: 'story' | 'feed' }) {
   const me = useProfile().data
-  const [f, setF] = useState({ title: '', when: '', where: '', note: '', link: '' })
+  const nav = useNavigate()
+  const toast = useToast()
+  const [f, setF] = useState({ title: '', when: '', where: '', note: '' })
   const [card, setCard] = useState<ConviteCard | null>(null)
+  const [pid, setPid] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const mine = useQuery({ queryKey: ['party', 'mine'], queryFn: myParties, enabled: open && !!me?.onboarded })
   const ready = f.title.trim().length >= 2
+  // gera o convite no servidor (lista de presença) e a arte já sai com o QR do link; sem perfil/sem rede, só a arte
+  async function generate() {
+    setBusy(true)
+    const hue = me?.hue ?? 82
+    const r = me?.onboarded ? await createParty({ title: f.title.trim(), when: f.when.trim(), where: f.where.trim(), note: f.note.trim(), hue }) : null
+    setBusy(false)
+    track('tool_flyer', { format, party: !!r })
+    if (me?.onboarded && !r) toast('Sem conexão: a arte sai sem a lista de presença')
+    setPid(r?.id ?? null)
+    const base = { id: r?.id ?? '', title: f.title.trim(), when: f.when.trim(), where: f.where.trim(), note: f.note.trim(), hue }
+    const c = partyCard(base, me?.name.split(' ')[0] ?? '', format)
+    setCard(r ? c : { ...c, url: undefined })
+  }
+  function done() {
+    setCard(null); onClose()
+    if (pid) { nav(`/k/${pid}`); setPid(null); setF({ title: '', when: '', where: '', note: '' }) }
+  }
   return (
     <>
       <Sheet open={open && !card} onClose={onClose}>
         <p className="font-serif text-[28px] leading-tight">{format === 'feed' ? 'Post pro Instagram' : 'Convite com flyer'}</p>
+        <p className="mt-1 text-[13px] text-mute">A arte sai com um QR code; quem abrir confirma presença e você acompanha a lista.</p>
         <div className="mt-4 grid gap-2">
           <input className={fi} placeholder="Título (ex.: Aniver da Bia)" aria-label="Título" value={f.title} maxLength={60} onChange={(e) => setF({ ...f, title: e.target.value })} />
           <input className={fi} placeholder="Quando (ex.: sáb, 20h)" aria-label="Quando" value={f.when} maxLength={40} onChange={(e) => setF({ ...f, when: e.target.value })} />
           <input className={fi} placeholder="Onde (ex.: Bar do Zé)" aria-label="Onde" value={f.where} maxLength={60} onChange={(e) => setF({ ...f, where: e.target.value })} />
           <input className={fi} placeholder="Recado (opcional)" aria-label="Recado" value={f.note} maxLength={90} onChange={(e) => setF({ ...f, note: e.target.value })} />
-          {format === 'story' && <input className={fi} placeholder="Link pro sticker (opcional)" aria-label="Link" inputMode="url" value={f.link} onChange={(e) => setF({ ...f, link: e.target.value })} />}
         </div>
-        <Button size="lg" className="mt-4 w-full" disabled={!ready} onClick={() => {
-          track('tool_flyer', { format })
-          setCard({ kind: 'convite', format, title: f.title.trim(), when: f.when.trim() || undefined, where: f.where.trim() || undefined, note: f.note.trim() || undefined, author: me?.name.split(' ')[0] ?? '', hue: me?.hue ?? 82 })
-        }}>Gerar arte</Button>
+        {!me?.onboarded && <p className="mt-3 rounded-[16px] bg-accent/10 p-3 text-[13px] text-accent">Com perfil no rolê. a arte ganha lista de presença. Sem perfil, sai só a arte.</p>}
+        <Button size="lg" className="mt-4 w-full" disabled={!ready || busy} onClick={generate}>{busy ? 'Gerando…' : 'Gerar convite'}</Button>
+        {!!mine.data?.length && (
+          <div className="mt-5">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-mute">Seus convites</p>
+            <ul className="mt-2 grid gap-1.5">
+              {mine.data.slice(0, 6).map((x) => (
+                <li key={x.id}>
+                  <Link to={`/k/${x.id}`} onClick={onClose} className="flex items-center gap-3 rounded-[16px] border border-line px-3 py-2.5">
+                    <span className="min-w-0 flex-1"><span className="block truncate text-[14px]">{x.title}</span>{x.when && <span className="block truncate text-[12px] text-mute">{x.when}</span>}</span>
+                    <span className="shrink-0 text-[12px] text-accent">{x.going} {x.going === 1 ? 'vai' : 'vão'}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </Sheet>
-      <StorySheet open={open && !!card} onClose={() => { setCard(null); onClose() }} card={card} link={f.link.trim()} context={`tool_${format}`} />
+      <StorySheet open={open && !!card} onClose={done} card={card} link={card?.url ?? ''} context={`tool_${format}`} />
     </>
   )
 }

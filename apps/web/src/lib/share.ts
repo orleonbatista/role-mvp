@@ -176,3 +176,4 @@ export async function shareLink(opts: { text: string; url: string; title?: strin
   return 'zap'
 }
 export const bringUrl = (id: string) => `${location.origin}${import.meta.env.BASE_URL}v/?to=l&id=${encodeURIComponent(id)}`
+export const partyUrl = (id: string) => `${location.origin}${import.meta.env.BASE_URL}v/?to=k&id=${encodeURIComponent(id)}`

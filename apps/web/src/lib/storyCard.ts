@@ -1,3 +1,4 @@
+import qrcode from 'qrcode-generator'
 import type { Place } from './types'
 
 /* Arte de Story (1080×1920) desenhada em canvas com as fontes do app.
@@ -75,6 +76,8 @@ export interface ConviteCard {
   author: string
   hue: number
   format?: 'story' | 'feed'
+  /** link da lista de presença: vira QR code no ingresso da arte */
+  url?: string
 }
 export type StoryCard = PedidoCard | FechadoCard | SugiraCard | EventoCard | AvaliacaoCard | ConviteCard
 
@@ -401,37 +404,129 @@ function drawEvento(ctx: CanvasRenderingContext2D, c: EventoCard) {
   footer(ctx, c.by ? `divulgado por ${c.by} no rolê.` : 'decidam juntos no rolê.')
 }
 
+/** QR em quadrado branco (lê em qualquer tema) */
+function qr(ctx: CanvasRenderingContext2D, url: string, x: number, y: number, size: number) {
+  const q = qrcode(0, 'M')
+  q.addData(url)
+  q.make()
+  const n = q.getModuleCount()
+  ctx.fillStyle = '#ffffff'
+  roundRect(ctx, x, y, size, size, 28); ctx.fill()
+  const pad = size * 0.08
+  const cell = (size - pad * 2) / n
+  ctx.fillStyle = '#111111'
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) ctx.fillRect(x + pad + c * cell, y + pad + r * cell, Math.ceil(cell), Math.ceil(cell))
+}
+
 function drawConvite(ctx: CanvasRenderingContext2D, c: ConviteCard) {
   const h = ctx.canvas.height
   const feed = h < H
+  const X = 90
+  const maxW = W - X * 2
   background(ctx, [c.hue, (c.hue + 60) % 360, 82])
   brand(ctx)
-  ctx.textAlign = 'center'
-  label(ctx, 'Você tá convidado', W / 2, feed ? 330 : 560)
-  ctx.font = `400 ${feed ? 128 : 150}px ${SERIF}`
+  ctx.textAlign = 'right'
+  label(ctx, 'Convite', W - X, 182)
+  ctx.textAlign = 'left'
+
+  // ingresso fixo no rodapé: QR + "lista de presença"; o conteúdo se ajusta ao espaço acima dele
+  const tkH = feed ? 250 : 380
+  const tkY = h - (feed ? 120 : 210) - tkH
+  const room = tkY - (feed ? 70 : 110)
+
+  // título: maior tamanho que cabe em até 3 linhas e deixa o resto respirar antes do ingresso
+  const infoH = (c.when ? 1 : 0) * (feed ? 120 : 165) + (c.where ? 1 : 0) * (feed ? 120 : 165)
+  const noteH = c.note ? (feed ? 130 : 200) : 0
+  const topY = feed ? 250 : 330
+  let size = feed ? 136 : 200
+  let lines: string[] = []
   ctx.fillStyle = INK
-  const lh = feed ? 124 : 150
-  const lines = wrap(ctx, c.title || 'Rolê', W - 160, 3)
-  let y = (feed ? 480 : 740)
-  lines.forEach((l, i) => ctx.fillText(l, W / 2, y + i * lh))
-  y += (lines.length - 1) * lh + (feed ? 100 : 130)
-  ctx.font = `500 ${feed ? 44 : 48}px ${SANS}`
-  for (const [txt, color] of [[c.when, ACCENT], [c.where, INK]] as const) {
-    if (!txt) continue
-    wrap(ctx, txt, W - 200, 2).forEach((l) => { ctx.fillStyle = color; ctx.fillText(l, W / 2, y); y += feed ? 62 : 70 })
+  for (; size >= 84; size -= 8) {
+    ctx.font = `400 ${size}px ${SERIF}`
+    lines = wrap(ctx, c.title || 'Rolê', maxW, 3)
+    const fits = lines.length * size * 0.94 + 60 + infoH + noteH <= room - topY
+    if (!lines.some((l) => l.endsWith('…')) && lines.length <= (size > (feed ? 120 : 170) ? 2 : 3) && fits) break
+  }
+  const lh = size * 0.94
+  const blockH = lines.length * lh + size * 0.3 + 140 + infoH + noteH
+  let y = topY + Math.max(0, room - topY - blockH) * (feed ? 0.45 : 0.55) + size * 0.8
+  ctx.font = `400 ${size}px ${SERIF}`
+  lines.forEach((l, i) => {
+    // última palavra em itálico e na cor de destaque
+    if (i === lines.length - 1 && l.includes(' ')) {
+      const cut = l.lastIndexOf(' ')
+      const head = l.slice(0, cut + 1)
+      ctx.fillStyle = INK; ctx.fillText(head, X, y)
+      const hw = ctx.measureText(head).width
+      ctx.font = `italic 400 ${size}px ${SERIF}`
+      ctx.fillStyle = ACCENT; ctx.fillText(l.slice(cut + 1), X + hw, y)
+      ctx.font = `400 ${size}px ${SERIF}`
+    } else if (i === lines.length - 1 && lines.length > 1) {
+      ctx.font = `italic 400 ${size}px ${SERIF}`; ctx.fillStyle = ACCENT; ctx.fillText(l, X, y); ctx.font = `400 ${size}px ${SERIF}`
+    } else if (lines.length === 1) {
+      ctx.font = `italic 400 ${size}px ${SERIF}`; ctx.fillStyle = INK; ctx.fillText(l, X, y); ctx.font = `400 ${size}px ${SERIF}`
+    } else { ctx.fillStyle = INK; ctx.fillText(l, X, y) }
+    y += lh
+  })
+  y += feed ? 10 : 20
+  ctx.fillStyle = ACCENT
+  roundRect(ctx, X, y - lh * 0.45, 120, 10, 5); ctx.fill()
+  y += feed ? 50 : 70
+
+  for (const [k, v] of [['Quando', c.when], ['Onde', c.where]] as const) {
+    if (!v) continue
+    ctx.font = `600 ${feed ? 24 : 28}px ${SANS}`
+    ctx.fillStyle = MUTE
+    ;(ctx as any).letterSpacing = '5px'
+    ctx.fillText(k.toUpperCase(), X, y)
+    ;(ctx as any).letterSpacing = '0px'
+    ctx.font = `500 ${feed ? 50 : 66}px ${SANS}`
+    ctx.fillStyle = INK
+    ctx.fillText(wrap(ctx, v, maxW, 1)[0], X, y + (feed ? 62 : 82))
+    y += feed ? 120 : 165
   }
   if (c.note) {
-    y += 20
-    ctx.font = `italic 400 ${feed ? 48 : 56}px ${SERIF}`
-    ctx.fillStyle = MUTE
-    wrap(ctx, c.note, W - 200, feed ? 2 : 3).forEach((l) => { ctx.fillText(l, W / 2, y); y += feed ? 60 : 68 })
+    y += feed ? 10 : 20
+    ctx.font = `italic 400 ${feed ? 50 : 64}px ${SERIF}`
+    ctx.fillStyle = ACCENT
+    ctx.fillText('“', X - 6, y + 4)
+    ctx.fillStyle = T.inkSoft
+    wrap(ctx, c.note, maxW - 40, feed ? 1 : 2).forEach((l) => { ctx.fillText(l, X + 34, y); y += feed ? 60 : 68 })
   }
-  ctx.textAlign = 'left'
-  if (!feed) stickerSlot(ctx, 1600, 'Confirma pelo link ↓')
+
+  // ingresso
+  ctx.save()
+  ctx.fillStyle = T.card
+  roundRect(ctx, X, tkY, maxW, tkH, 40); ctx.fill()
+  ctx.strokeStyle = T.line; ctx.lineWidth = 2
+  roundRect(ctx, X, tkY, maxW, tkH, 40); ctx.stroke()
+  const qs = tkH - (feed ? 60 : 80)
+  const qx = X + (feed ? 30 : 40)
+  const sx = qx + qs + (feed ? 34 : 44)
+  ctx.setLineDash([10, 12]); ctx.strokeStyle = T.line; ctx.lineWidth = 3
+  ctx.beginPath(); ctx.moveTo(sx - (feed ? 17 : 22), tkY + 24); ctx.lineTo(sx - (feed ? 17 : 22), tkY + tkH - 24); ctx.stroke()
+  ctx.restore()
+  if (c.url) qr(ctx, c.url, qx, tkY + (tkH - qs) / 2, qs)
+  else { ctx.fillStyle = T.accentSoft; roundRect(ctx, qx, tkY + (tkH - qs) / 2, qs, qs, 28); ctx.fill() }
+  const tw = X + maxW - sx - 30
+  let ty = tkY + (feed ? 62 : 84)
+  ctx.font = `600 ${feed ? 22 : 26}px ${SANS}`
+  ctx.fillStyle = ACCENT
+  ;(ctx as any).letterSpacing = '5px'
+  ctx.fillText('LISTA DE PRESENÇA', sx, ty)
+  ;(ctx as any).letterSpacing = '0px'
+  ty += feed ? 66 : 86
+  ctx.font = `400 ${feed ? 58 : 72}px ${SERIF}`
+  ctx.fillStyle = INK
+  wrap(ctx, 'Confirma que vai', tw, 2).forEach((l) => { ctx.fillText(l, sx, ty); ty += feed ? 58 : 72 })
+  ctx.font = `500 ${feed ? 24 : 28}px ${SANS}`
+  ctx.fillStyle = MUTE
+  wrap(ctx, feed ? 'aponta a câmera pro código' : 'aponta a câmera ou toca no link do story', tw, 2).forEach((l) => { ctx.fillText(l, sx, ty + 4); ty += feed ? 34 : 38 })
+
   ctx.font = `500 28px ${SANS}`
   ctx.fillStyle = MUTE
   ctx.textAlign = 'center'
-  ctx.fillText(`${c.author ? `convite de ${c.author} · ` : ''}feito no rolê.`, W / 2, h - 70)
+  ctx.fillText(`${c.author ? `convite de ${c.author} · ` : ''}feito no rolê.`, W / 2, h - (feed ? 56 : 90))
   ctx.textAlign = 'left'
 }
 
