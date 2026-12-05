@@ -4,7 +4,7 @@ import type {
   Answer, AnswerDTO, Criteria, Ranked, DiaryEntry, EventSubmission, Feedback, FeedItem, Lead, Person, Place, PlaceDetail, Profile, RequestDetail, Review,
   RoleRequest, Verdict, Vote, VoteTally,
 } from '../lib/types'
-import { confidenceOf, introFor, parseRequest, rank, timeOptions, toExample, unmetFor } from './ranker'
+import { confidenceOf, norm, introFor, parseRequest, rank, timeOptions, toExample, unmetFor } from './ranker'
 import { pickWithLLM, refineWithLLM } from './llm'
 import { geocodeQuery, isGazetteer } from './gazetteer'
 import type { PickFact } from './llmPrompt'
@@ -525,6 +525,45 @@ export const handlers = [
     // sem Google (limite do dia ou fora): a tela avisa que só olhou os curados, em vez de fingir que achou o pedido
     const degraded = !criteria.onlyCurated && (googleDown() || limits.basic)
     return HttpResponse.json({ criteria, degraded, term: cleanQuery(body.text).slice(0, 40), results: top.slice(0, 8).map((r) => ({ ...r, aiNote: r.aiNote ?? aiNotes.get(tmp.id)?.get(r.place.id) })) })
+  }),
+
+  /* "pedir outra coisa" na votação: o pedido original + o ajuste da turma ("mais barato"). Mantém bairro, grupo e dia
+     do original; ajustes relativos mexem no critério (mais barato = abaixo do mais barato da votação; mais perto = raio
+     menor; outro estilo = sem os estilos de antes). Não repete o que já está na votação; devolve 3 com o motivo da IA. */
+  http.post('/api/reprompt-search', async ({ request }) => {
+    const body = (await request.json()) as { id: string; text: string }
+    const req = await db.requests.get(body.id)
+    if (!req) return HttpResponse.json({ results: [] }, { status: 404 })
+    const adj = body.text.trim().slice(0, 120)
+    const combined = `${req.text}. ${adj}`
+    const base = req.criteria
+    const c = await analyze(combined)
+    // o que o original já tinha e o ajuste não mudou continua valendo
+    c.groupSize = c.groupSize !== 4 ? c.groupSize : base.groupSize
+    if (!c.hood && !c.where) { c.hood = base.hood; c.where = base.where; c.city = base.city }
+    c.when = c.when ?? base.when
+    c.occasion = c.occasion ?? base.occasion
+    const cur = (req.optionIds ?? []).map((id) => placeById.get(id)).filter((p): p is Place => !!p)
+    const a = norm(adj)
+    if (/mais barat|mais em conta|economic|menos car/.test(a)) {
+      const min = Math.min(...cur.map((p) => p.price).filter((x) => x > 0))
+      c.budget = Math.max(25, Math.round((Number.isFinite(min) ? min : c.budget ?? 80) * 0.8))
+    }
+    if (/mais pert|mais proxim/.test(a)) c.maxKm = Math.min(c.maxKm ?? 5, 2.5)
+    if (/outro estilo|diferente|outra coisa|outro tipo|variar/.test(a)) {
+      const had = new Set(cur.flatMap((p) => p.niches))
+      const kept = c.niches.filter((n) => !had.has(n) || norm(adj).includes(n))
+      c.niches = kept
+    }
+    const profile = await getProfile()
+    if (!c.onlyCurated) await Promise.race([discoverForRequest(c, profile?.home, `${cleanQuery(req.text)} ${adj}`).catch(() => 0), delay(7000)])
+    const tmp: RoleRequest = { id: uid('q'), authorId: 'me', text: combined, criteria: c, createdAt: Date.now(), status: 'aberto' }
+    let top = rankLayered(c, profile, new Set([...(req.optionIds ?? [])]), 8)
+    const picked = await curateWithLLM(tmp, top, profile)
+    if (picked) top = [...picked, ...top.filter((r) => !picked.some((p) => p.place.id === r.place.id))]
+    track('reprompt_search', { n: top.length, adj })
+    const degraded = !c.onlyCurated && (googleDown() || limits.basic)
+    return HttpResponse.json({ criteria: c, degraded, results: top.slice(0, 3).map((r) => ({ ...r, aiNote: r.aiNote ?? aiNotes.get(tmp.id)?.get(r.place.id) })) })
   }),
 
   http.post('/api/requests', async ({ request }) => {

@@ -185,7 +185,7 @@ async function callOnce<T>(method: 'GET' | 'POST', path: string, body?: unknown,
 
 /* ---------- pedidos, votos, sugestões, decisão ---------- */
 interface RemoteState {
-  request: { id: string; text: string; criteria: RoleRequest['criteria']; optionIds: string[]; removed?: string[]; times: string[]; author: { name: string; hue: number }; createdAt: number; eventId?: string; places?: unknown[] }
+  request: { id: string; text: string; criteria: RoleRequest['criteria']; optionIds: string[]; removed?: string[]; times: string[]; author: { name: string; hue: number }; createdAt: number; eventId?: string; places?: unknown[]; reprompts?: Reprompt[]; repromptOff?: boolean }
   authorDevice: string
   groupId?: string
   voters?: 'link' | 'amigos'
@@ -204,9 +204,11 @@ interface RemoteState {
   photos?: { id: string; device: string; voter: string; at: number }[]
 }
 export type Rsvp = 'vou' | 'talvez' | 'nao'
+/** "pedir outra coisa": ajuste que alguém da turma pediu e o que entrou (ou ficou de fora por votação cheia) */
+export interface Reprompt { pid: string; by: string; text: string; at: number; added: string[]; full: string[] }
 /** o que só existe no servidor (presença, recados, prazo): guardado em memória por pedido, vem junto do detalhe */
 declare module '@shared/types' {
-  interface GroupExtra { participants: NonNullable<RemoteState['participants']>; photos: { id: string; voter: string; at: number; mine: boolean }[]; rsvps: { status: Rsvp; voter: string; mine: boolean }[]; messages: { id: string; voter: string; text: string; at: number; mine: boolean }[]; closesAt: number | null; online: boolean; groupId?: string; voters: 'link' | 'amigos'; canVote: boolean }
+  interface GroupExtra { participants: NonNullable<RemoteState['participants']>; photos: { id: string; voter: string; at: number; mine: boolean }[]; rsvps: { status: Rsvp; voter: string; mine: boolean }[]; messages: { id: string; voter: string; text: string; at: number; mine: boolean }[]; closesAt: number | null; online: boolean; groupId?: string; voters: 'link' | 'amigos'; canVote: boolean; reprompts: (Reprompt & { mine: boolean })[]; repromptOff: boolean }
 }
 export type { GroupExtra } from '@shared/types'
 import type { GroupExtra } from '@shared/types'
@@ -284,6 +286,7 @@ export async function syncRequest(id: string): Promise<boolean> {
     messages: (s.messages ?? []).map((x) => ({ id: x.id, voter: x.voter, text: x.text, at: x.at, mine: x.device === me })),
     closesAt: s.closesAt ?? null, online: true, participants: s.participants ?? [], groupId: s.groupId, voters: s.voters ?? 'link', canVote: s.canVote !== false,
     photos: (s.photos ?? []).map((x) => ({ id: x.id, voter: x.voter, at: x.at, mine: x.device === me })),
+    reprompts: (s.request.reprompts ?? []).map((x) => ({ ...x, mine: x.pid === me })), repromptOff: !!s.request.repromptOff,
   })
   // sugestões que chegaram por qualquer aparelho viram respostas "sugestão pelo link"
   if (s.suggestions.length) {
@@ -594,6 +597,14 @@ export async function editOption(rid: string, action: 'add' | 'remove', place: P
     await db.requests.update(rid, { optionIds: r.optionIds.filter((x) => placeById.has(x) || x === place.id), optSnaps: snaps })
   }
   return true
+}
+export const setRepromptAllowed = (rid: string, on: boolean) => call<{ ok: boolean }>('POST', `/api/requests/${encodeURIComponent(rid)}/settings`, { reprompt: on }).then(Boolean)
+/** manda o ajuste da turma com 1 ou 2 lugares escolhidos; devolve o que entrou e o que ficou de fora (votação cheia) */
+export async function sendReprompt(rid: string, b: { text: string; by: string; hue: number; places: PlaceT[] }) {
+  const { snapOf } = await import('../lib/places')
+  return call<{ ok: boolean; added: string[]; full: string[]; optionIds: string[] }>('POST', `/api/requests/${encodeURIComponent(rid)}/reprompt`, {
+    text: b.text, by: b.by, hue: b.hue, items: b.places.map((p) => ({ placeId: p.id, place: p.source ? snapOf(p) : undefined })),
+  }, { timeout: 8000 })
 }
 export const setVoters = (rid: string, voters: 'link' | 'amigos') => call<{ ok: boolean }>('POST', `/api/requests/${encodeURIComponent(rid)}/settings`, { voters }).then(Boolean)
 export const setGroupVisibility = (gid: string, visibility: 'privada' | 'publica') => call('POST', `/api/groups/${gid}/settings`, { visibility }).then(Boolean)

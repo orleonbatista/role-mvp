@@ -1,3 +1,4 @@
+import { RepromptCard, RepromptHistory } from './Reprompt'
 import { canGoBack } from '../lib/nav'
 import { AnimatePresence, motion, useAnimationControls } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -219,6 +220,7 @@ export function VotePage() {
           </motion.label>
 
           <OptionsMap places={data.options} home={me?.home} />
+          <RepromptHistory d={data} />
           {data.tally.some((t) => t.voters.includes(voter.trim())) && !data.request.decidedPlaceId && <PushCard context="votante" text="Quer saber quando o rolê fechar? A gente avisa no celular." />}
           <section className="mt-5 grid gap-3 px-5">
             {data.options.map((p, i) => {
@@ -330,12 +332,13 @@ export function VotePage() {
 
           {!decided && (
             <div className="mx-5 mt-4 grid gap-2">
+              <RepromptCard d={data} voter={voter} onAdded={(ids) => { setHighlight(ids); setTimeout(() => setHighlight([]), 9000); setTimeout(() => document.querySelector(`[data-opt="${ids[0]}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 500) }} />
               <button onClick={() => { track('suggest_from_vote', { id }); nav(`/s/${id}${location.search}${location.hash}`) }}
                 className="flex items-center gap-3 rounded-[20px] border border-dashed border-white/15 px-4 py-3 text-left transition-colors hover:border-accent/40">
                 <MapPinPlus size={18} className="shrink-0 text-accent" />
                 <span className="flex-1">
-                  <span className="block text-[14px]">Nenhuma te convence?</span>
-                  <span className="block text-[12px] text-mute">Sugere outro lugar: {live ? 'entra na votação na hora' : `vai pro ${data.author.name.split(' ')[0]} aprovar`}</span>
+                  <span className="block text-[14px]">Já sabe o lugar?</span>
+                  <span className="block text-[12px] text-mute">Sugere pelo nome: {live ? 'entra na votação na hora' : `vai pro ${data.author.name.split(' ')[0]} aprovar`}</span>
                 </span>
                 <ArrowRight size={16} className="text-mute" />
               </button>

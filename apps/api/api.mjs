@@ -287,6 +287,20 @@ const SALT = readFileSync(SALT_FILE, 'utf8').trim()
 const pseudo = (device) => (device ? `u-${createHash('sha256').update(SALT + device).digest('hex').slice(0, 16)}` : device)
 const hide = (rows) => rows.map((x) => ({ ...x, device: pseudo(x.device) }))
 
+/** abre vaga na votação (máx. 6 opções): sai a opção mais antiga que veio da IA e ainda não tem voto. Opção com voto,
+ *  ou que alguém da turma pôs (sugestão/pedido da turma), nunca sai sozinha. Devolve os ids que saíram, ou null se não deu. */
+function makeRoom(data, requestId, need) {
+  const free = 6 - data.optionIds.length
+  if (free >= need) return []
+  const voted = new Set(db.prepare("SELECT DISTINCT value FROM votes WHERE request_id = ? AND kind = 'place'").all(requestId).map((x) => x.value))
+  const byPeople = new Set(db.prepare('SELECT place_id FROM suggestions WHERE request_id = ?').all(requestId).map((x) => x.place_id))
+  const out = data.optionIds.filter((x) => !voted.has(x) && !byPeople.has(x)).slice(0, need - free)
+  if (out.length < need - free) return null
+  data.optionIds = data.optionIds.filter((x) => !out.includes(x))
+  data.removed = [...(data.removed ?? []), ...out].slice(-30)
+  return out
+}
+
 function requestState(id, viewer) {
   const r = q.getReq.get(id)
   if (!r) return null
@@ -1275,6 +1289,12 @@ export function handleApi(method, path, req, body) {
     const r = q.getReq.get(m[1])
     if (!r) return bad('not_found', 404)
     if (r.author_device !== device) return bad('not_author', 403)
+    if (typeof body.reprompt === 'boolean') {
+      const data = parse(r.data)
+      data.repromptOff = !body.reprompt
+      db.prepare('UPDATE requests SET data = ? WHERE id = ?').run(JSON.stringify(data), m[1])
+      if (!('voters' in body)) return ok({ ok: true, reprompt: body.reprompt })
+    }
     const voters = body.voters === 'amigos' ? 'amigos' : 'link'
     db.prepare('UPDATE requests SET voters = ? WHERE id = ?').run(voters, m[1])
     return ok({ ok: true, voters })
@@ -1294,14 +1314,61 @@ export function handleApi(method, path, req, body) {
     // a sugestão vira opção da votação pra todo mundo (máx. 6 opções; as mais antigas da IA saem primeiro)
     const data = parse(r.data)
     data.removed = (data.removed ?? []).filter((x) => x !== placeId)
-    if (!data.optionIds.includes(placeId)) {
-      data.optionIds = [...data.optionIds, placeId].slice(-6)
-      if (ps) data.places = [...(data.places ?? []).filter((p) => p[0] !== placeId), ps].slice(-6)
+    // abre vaga sem tirar opção com voto (antes saía a mais antiga, mesmo votada)
+    if (!data.optionIds.includes(placeId) && makeRoom(data, m[1], 1)) {
+      data.optionIds = [...data.optionIds, placeId]
+      if (ps) data.places = [...(data.places ?? []).filter((p) => p[0] !== placeId), ps].slice(-12)
       db.prepare('UPDATE requests SET data = ? WHERE id = ?').run(JSON.stringify(data), m[1])
     }
     joinGroupOf(m[1], device, by, body.hue)
     if (r.author_device !== device) notify({ to: [r.author_device], key: `s-${m[1]}`, title: 'Sugestão nova no seu rolê', body: `${by} sugeriu ${ps?.[1] ?? 'um lugar'}`, url: `pedido/${m[1]}` })
     return ok({ ok: true, duplicate: !ins.changes })
+  }
+
+  // "pedir outra coisa": alguém da turma pede um ajuste ("mais barato"), a IA (no aparelho) acha lugares novos e a pessoa
+  // escolhe 1 ou 2 pra entrar na votação. Fica o rastro (quem pediu o quê) e todo mundo é avisado.
+  if ((m = path.match(/^\/api\/requests\/(r-[a-z0-9-]{1,24})\/reprompt$/)) && write) {
+    const r = q.getReq.get(m[1])
+    if (!r) return bad('not_found', 404)
+    if (!canVoteIn(r, device)) return bad('so_amigos', 403)
+    if (r.decided_place) return bad('fechado', 409)
+    const data = parse(r.data)
+    if (data.repromptOff) return bad('desligado', 409)
+    const text = str(body.text, 120).trim().replace(/\s+/g, ' ')
+    if (text.length < 3) return bad('text')
+    const by = str(body.by, 40).trim() || userName(device) || 'Alguém'
+    const me = pseudo(device)
+    const reps = data.reprompts ?? []
+    if (reps.filter((x) => x.pid === me).length >= 3 && r.author_device !== device) return bad('limite_pessoa', 429)
+    if (reps.length >= 10) return bad('limite_votacao', 429)
+    const items = (Array.isArray(body.items) ? body.items : []).slice(0, 2)
+    if (!items.length) return bad('items')
+    const added = [], full = []
+    for (const it of items) {
+      const placeId = str(it?.placeId, 60)
+      if (!RE.place.test(placeId) || data.optionIds.includes(placeId)) continue
+      const ext = placeId.startsWith('g-') || placeId.startsWith('o-')
+      const ps = ext ? snap(it.place) : null
+      if (ext && (!ps || ps[0] !== placeId)) return bad('place_snapshot')
+      q.sug.run(`rs-${randomBytes(5).toString('hex')}`, m[1], placeId, by, `Pedido da turma: “${text}”`, int(body.hue, 200), device, now, ps ? JSON.stringify(ps) : null)
+      if (ps) data.places = [...(data.places ?? []).filter((p) => p[0] !== placeId), ps].slice(-12)
+      data.removed = (data.removed ?? []).filter((x) => x !== placeId)
+      if (makeRoom(data, m[1], 1)) { data.optionIds = [...data.optionIds, placeId]; added.push(placeId) } else full.push(placeId)
+    }
+    if (!added.length && !full.length) return bad('items')
+    const nameOf = (id) => (data.places ?? []).find((p) => p[0] === id)?.[1] ?? 'um lugar'
+    data.reprompts = [...reps, { pid: me, by, text, at: now, added, full }]
+    db.prepare('UPDATE requests SET data = ? WHERE id = ?').run(JSON.stringify(data), m[1])
+    joinGroupOf(m[1], device, by, body.hue)
+    // avisa a autora e quem já votou (menos quem pediu)
+    const voters = db.prepare('SELECT DISTINCT device FROM votes WHERE request_id = ?').all(m[1]).map((x) => x.device)
+    const to = [...new Set([r.author_device, ...voters])].filter((d) => d !== device)
+    const names = added.map(nameOf).join(' e ')
+    notify({ to, from: device, key: `rp-${m[1]}`, title: `${by} pediu “${text.slice(0, 40)}”`,
+      body: added.length ? `Entrou na votação: ${names}` : `A votação está cheia: ${r.author_device === device ? 'tire uma opção' : 'a autora decide o que trocar'}`, url: `r/${m[1]}` })
+    if (full.length && r.author_device !== device) notify({ to: [r.author_device], from: device, key: `rpf-${m[1]}`, title: 'Votação cheia', body: `${by} queria pôr ${full.map(nameOf).join(' e ')}. Tire uma opção pra entrar.`, url: `pedido/${m[1]}` })
+    groupNote(r.group_id, `${by} pediu “${text.slice(0, 60)}”${added.length ? ` e pôs ${names} na votação` : ''}`, m[1])
+    return ok({ ok: true, added, full, optionIds: data.optionIds })
   }
 
   if ((m = path.match(/^\/api\/requests\/(r-[a-z0-9-]{1,24})\/delete$/)) && write) {
