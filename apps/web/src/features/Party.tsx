@@ -119,7 +119,7 @@ export function PartyPage() {
                 <button onClick={() => setPlus(Math.min(5, plus + 1))} aria-label="Mais acompanhante" className="grid size-9 place-items-center rounded-full border border-line"><Plus size={14} /></button>
               </span>
             </div>
-            <div className="mt-4 grid grid-cols-[1.4fr_1fr_1fr] gap-2">
+            <div className="mt-4 grid grid-cols-[1.2fr_1fr_1.2fr] gap-2 [&_button]:whitespace-nowrap [&_button]:px-3">
               <Button size="lg" disabled={!!busy} onClick={() => answer('vou')}>{busy === 'vou' ? '…' : 'Vou'}</Button>
               <Button size="lg" variant="soft" disabled={!!busy} onClick={() => answer('talvez')}>{busy === 'talvez' ? '…' : 'Talvez'}</Button>
               <Button size="lg" variant="soft" disabled={!!busy} onClick={() => answer('nao')}>{busy === 'nao' ? '…' : 'Não vou'}</Button>
