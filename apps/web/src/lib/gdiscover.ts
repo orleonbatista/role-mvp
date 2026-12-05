@@ -174,10 +174,14 @@ export async function discoverForRequest(c: Criteria, home?: Home, text = '') {
   const at = c.hood ? hoodCoord(c.hood) : undefined
   const center = at ? { lat: at[0], lng: at[1] } : home
   if (!center || !KEY) return 0
-  const radiusKm = c.hood ? 2.5 : Math.min(20, c.maxKm ?? 5)
+  // referência geocodificada (estação, metrô, parque): raio um pouco maior que o de bairro
+  const radiusKm = c.where ? 3 : c.hood ? 2.5 : Math.min(20, c.maxKm ?? 5)
+  const kinds = c.niches.length ? c.niches.slice(0, 2).map((x) => QUERY[x] ?? 'bar').join(' ') : 'bar'
   let q = cleanQuery(text)
-  if (q.split(' ').length < 2) q = (c.niches.length ? c.niches.slice(0, 2).map((x) => QUERY[x] ?? 'bar').join(' ') : 'bar') + (q ? ` ${q}` : '')
-  if (c.hood && !q.includes(c.hood.toLowerCase())) q += ` ${c.hood}`
+  // com referência, a frase inteira confunde a busca ("perto da estação bar pra tomar uma…"): vai o tipo + o lugar
+  if (c.where && c.hood) q = `${kinds} perto de ${c.hood}`
+  else if (q.split(' ').length < 2) q = kinds + (q ? ` ${q}` : '')
+  if (c.hood && !q.toLowerCase().includes(c.hood.toLowerCase())) q += ` ${c.hood}`
   const ck = `rich|${q}|${center.lat.toFixed(2)},${center.lng.toFixed(2)}|${radiusKm}`
   if (done.has(ck)) return (await done.get(ck)!).length
   if (googleDown()) return (await discoverOSM(center, radiusKm * 1000)).length
@@ -220,9 +224,11 @@ export async function discoverForRequest(c: Criteria, home?: Home, text = '') {
       return out
     } catch { done.delete(ck); refundRich(); return [] }
   })())
-  const n = (await done.get(ck)!).length
+  let n = (await done.get(ck)!).length
+  // pouca coisa no raio da referência: amplia uma vez com a busca básica (mais barata) até o dobro do raio
+  if (n < 3 && c.hood) n += (await discover(`${kinds} ${c.hood}`, center, radiusKm * 2000)).length
   // Google sem cota ou sem resultado: lugares do OpenStreetMap no mesmo raio (plano B)
-  return n > 0 ? n : (await discoverOSM(center, radiusKm * 1000)).length
+  return n > 0 ? n : (await discoverOSM(center, radiusKm * 2000)).length
 }
 
 /** centro de quem usa: região do cadastro ou centro do bairro escolhido */

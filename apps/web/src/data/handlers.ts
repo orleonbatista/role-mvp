@@ -132,9 +132,12 @@ function rankLayered(c: Criteria, profile: Profile | null | undefined, exclude =
   if (good.length >= n) return good.slice(0, n)
   const base = rank(places.filter((p) => !fresh(p) && ok(p)), c, profile)
   const all = [...good, ...[...cur.filter((r) => r.match < CURATED_OK), ...base].sort((a, b) => b.score - a.score)]
-  // fora da região pedida (> 7 km) só entra se não sobrar nada perto
+  // fora da região pedida (> 7 km) só completa a lista se não houver o bastante perto, e aí do mais perto pro mais longe
   const near = all.filter((r) => r.score > -20)
-  return (near.length ? near : all).slice(0, n)
+  if (near.length >= n || !c.hood) return (near.length ? near : all).slice(0, n)
+  const at = hoodCoord(c.hood)
+  const dist = (r: Ranked) => (at ? kmBetween({ lat: at[0], lng: at[1] }, r.place) ?? 99 : 99)
+  return [...near, ...all.filter((r) => r.score <= -20).sort((a, b) => dist(a) - dist(b))].slice(0, n)
 }
 
 /* ---------- curadoria da IA sobre os candidatos ---------- */
