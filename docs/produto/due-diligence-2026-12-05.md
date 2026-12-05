@@ -58,13 +58,14 @@ Resultados ficaram ~1 s mais lentos: a extração agora devolve o local (com cid
 
 Detalhe em [concorrentes-2026-12.md](concorrentes-2026-12.md). Resumo:
 
-- **Posição:** nenhum app no Brasil fecha o ciclo pedido → IA com motivo → votação da turma → fechar → avaliar. Quem
-  tem IA de lugares (Rolêduca, Vippo) não decide em grupo; quem decide em grupo (Partiful, Howbout, Snapchat, apps
-  pequenos daqui) não sabe de lugar.
-- **Mais próximo:** Rolêduca (SP, curadoria de uma influenciadora, "Pergunte à Viduca", trilhas por ocasião, cardápio
-  da semana, ~500 lugares, com anúncios).
-- **Ameaças:** mensageiros com planejamento embutido (Snapchat, set/2026); iFood entrando em reservas e na Tagme
-  (jun/2026); influenciador com app somando votação.
+- **Posição (corrigida):** o **Platoo** já faz pedido em texto livre com refino, votação da turma por link sem app
+  (sim/talvez/não), reserva e busca por prato no cardápio, com base em BH e presença em SP e RJ (6.000+ casas, 1.500+
+  com cardápio). O diferencial do rolê. passa a ser **social e de curadoria**: curadores com nível e moderação,
+  avaliação que vira curadoria, a turma mexendo na votação ("pedir outra coisa", sugestões) e o pós-decisão (presença,
+  conta, fotos, quem leva o quê, arte de Story).
+- **Editorial:** Rolêduca (SP, curadoria de uma influenciadora, "Pergunte à Viduca", trilhas, cardápio da semana).
+- **Ameaças:** Platoo em SP com cardápio e reserva e entregas semanais; mensageiros com planejamento embutido
+  (Snapchat, set/2026); iFood entrando em reservas e na Tagme (jun/2026).
 - **Notas de produto que o rolê. ainda não tem e os concorrentes mostram que funcionam:** seleção semanal editorial,
   trilhas por ocasião, aberto agora + check-in, ranking pessoal e compatibilidade de gosto, disponibilidade da turma,
   reserva com um toque.
@@ -87,10 +88,15 @@ fazer agora.
 | N9 | **Votação dentro do WhatsApp:** número do rolê. que entra no grupo, recebe o pedido e manda a enquete com as opções | Snapchat (eventos no mensageiro) | Defesa contra o mensageiro engolir o planejamento | G | Conta WhatsApp Business (Meta) |
 | N10 | **Ingressos de evento** (Sympla, Shotgun) com link de afiliado na ficha do evento | Partiful (ingressos), Sympla | Receita por evento | P | Programa de afiliados |
 | N11 | **Trilha patrocinada por marca** (ex.: bebida), marcada como patrocinada, sem mexer no ranking orgânico | Hei App (Heineken) | Receita sem anúncio no meio da lista | M | Comercial |
+| N13 | **Voto de aprovação:** cada pessoa marca sim / talvez / não em todas as opções (em vez de um voto só); o placar mostra a que menos gente rejeita | Platoo | Consenso de grupo real: evita ganhar a opção que metade odeia | P | |
+| N14 | **Cardápio da casa:** a casa verificada manda a foto do cardápio, a IA extrai pratos e preços; o pedido passa a achar "onde tem omakase até R$ 150" | Platoo (busca no cardápio) | Fecha a maior vantagem do Platoo sem depender do Google | M | Casas que mandem o cardápio |
+| N15 | **Diário de rolês:** linha do tempo das saídas com fotos, notas e casas mais visitadas (já temos avaliações, fotos e votações) | Platoo (diário), Beli | Retenção e motivo pra avaliar | P | |
 | N12 | **Rolê com gente nova** (grupos pequenos por afinidade) | Timeleft, Confra | Crescimento fora da turma | G | Verificação de identidade e moderação (fase C) |
 
-**Sugestão de próxima leva (só o que não depende de ninguém):** N1, N2, N3, N4. Juntas atacam o que nenhum
-concorrente tem (decisão em grupo melhor) e o que o Rolêduca faz bem (conteúdo semanal e trilhas).
+**Sugestão de próxima leva (só o que não depende de ninguém):** N13 (aprovação), N4 (compatibilidade de gosto), N3
+(quando todo mundo pode) e N15 (diário). Reforçam o que é social, onde o rolê. está à frente do Platoo; N1 e N2
+(semana e trilhas) vêm em seguida pra competir com o Rolêduca. N14 (cardápio) é a resposta à busca por prato do
+Platoo, mas depende de casas mandarem o cardápio.
 
 ## Pipeline depois da revisão
 

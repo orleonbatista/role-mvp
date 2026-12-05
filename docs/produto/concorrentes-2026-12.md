@@ -7,6 +7,7 @@ Pesquisa feita em 05/12/2026 (lojas de apps, sites oficiais e imprensa). Foco: q
 
 | App | O que faz | Tem IA? | Decide em grupo? | Curadoria | Onde |
 |---|---|---|---|---|---|
+| **Platoo** (o mais direto) | "Garçom" com IA: pedido em texto livre (prato, bebida, bairro, preço, dia, ocasião) com refino na conversa (mais barato, mais perto, área externa); busca dentro do cardápio (1.500+ casas com cardápio, 98 mil itens com preço); "Garçom de Grupo": evento por link no WhatsApp, vota quem não tem o app (sim/talvez/não por opção), IA sugere pro grupo, horário, mapa e reserva; reserva direta nas casas participantes, senão WhatsApp/site; ficha com fotos, cardápio e horários; mapa; agenda da cidade; comunidade (indicações de quem você segue); diário de saídas; atalhos de ocasião; conquistas; vouchers; casa cadastra e reivindica a ficha de graça, com planos pagos | Sim (texto livre + refino) | **Sim (link, sem app)** | Cardápio da casa + comunidade | BH (base), SP, RJ, região de BH, cidades turísticas de MG; iPhone e Android |
 | **Rolêduca** | Guia de SP com ~500 lugares escolhidos por uma influenciadora (@euviduca); "Pergunte à Viduca" responde em linguagem livre com o motivo; trilhas por clima (comida, bebida, festa e paquera, date, cultura); "cardápio da semana"; aberto agora perto + check-in; salvar e mapa; newsletter "Comanda Aberta"; tem anúncios | Sim (perguntar em texto livre) | Não (só compartilhar) | Uma pessoa (editorial) | SP |
 | **Vippo** | Recomenda bares, baladas e restaurantes em SP pelo perfil e "momento" (dançar, comer, date); "match" com o lugar; IA aprende com as escolhas; compartilhar com amigos | Sim (recomendação) | Não | Algoritmo | SP, só iPhone |
 | **Onde** | Bares por "mood", mapa, favoritos (inclusive com amigos), avaliações de usuários, níveis e conquistas por visitar bares | Não | Lista compartilhada | Usuários | SP |
@@ -21,31 +22,43 @@ Pesquisa feita em 05/12/2026 (lojas de apps, sites oficiais e imprensa). Foco: q
 | **Sympla / Eventim / Shotgun** | Ingressos e agenda de eventos | Não | Não | — | Brasil |
 | **Nosso Rolê, Eu Vou!, Bora Marcar?, Eventos App** | Criar evento entre amigos, presença, votações simples, despesas, álbum | Não | Enquete simples | — | Brasil (baixa tração) |
 
-**"Platoo":** não achei app de rolê com esse nome no Brasil. Os resultados são de delivery (Reino Unido), cardápio
-digital, planejador de refeições e um app de motoristas. Se for outro nome, vale reconferir.
+**Platoo** (PLATOO PUBLICIDADE E TECNOLOGIA LTDA., app "Platoo: onde comer e sair"): versão 1.2.5 no fim de
+nov/2026, nota 5,0 com 7 avaliações na App Store; ritmo de entrega alto (mapa e conquistas em 05/11, Instagram em 28/11).
 
 ## O que isso diz sobre o rolê.
 
-**Ninguém fecha o ciclo que o rolê. fecha:** pedido em texto livre → IA com motivo → **votação da turma pelo link** →
-fechar → avaliar e virar curadoria. Quem tem IA (Rolêduca, Vippo) não decide em grupo; quem decide em grupo
-(Partiful, Howbout, Snapchat, Nosso Rolê) não sabe de lugar.
+**Correção importante:** o ciclo "pedido em texto → IA → votação da turma por link, sem app" **já existe no Platoo**,
+que é mineiro (BH), também está em SP e RJ, e tem uma base maior (6.000+ casas) e **cardápio com preço** (1.500+ casas,
+98 mil itens). Não dá mais pra vender o rolê. como "o único que decide em grupo".
 
-**O concorrente mais próximo é o Rolêduca:** mesma cidade, mesmo vocabulário ("rolê"), IA que responde com o motivo,
-trilhas por ocasião. A força dele é a voz de uma pessoa (73 mil seguidores); a fraqueza é escala (uma curadora, ~500
-lugares, só SP) e não ter turma, votação nem avaliação.
+**Onde o Platoo é mais forte:** busca por prato no cardápio, reserva direta, app nativo nas duas lojas, base de casas
+em MG, cadastro e reivindicação de ficha pela casa.
+
+**Onde o rolê. continua à frente (pelo que as páginas mostram):**
+- **Curadoria da comunidade com peso:** curadores com nível, selo, recuradoria e moderação; a avaliação depois do rolê
+  vira curadoria (no Platoo a "comunidade" são indicações de quem você segue).
+- **A turma mexe na votação:** "pedir outra coisa" pela turma, sugestões de lugar, autora monta a votação, turmas com
+  chat, grupo do WhatsApp e trilha.
+- **O depois do "decidido":** lista de presença, dividir a conta com Pix, quem leva o quê, álbum de fotos, avaliação.
+- **Divulgação:** arte de Story e convite com QR, eventos com divulgação, link com prévia das opções.
+- **Qualquer cidade** pelo Google (o Platoo lista cidades atendidas).
+
+**O concorrente editorial é o Rolêduca:** mesma cidade e vocabulário, IA que responde com o motivo, trilhas por ocasião;
+força é a voz de uma pessoa, fraqueza é escala e não ter turma nem avaliação.
 
 **Ameaças:**
+- Platoo chegando em SP com cardápio e reserva; ritmo de entrega semanal.
 - Mensageiros puxando o planejamento pra dentro (Snapchat já fez); WhatsApp é o próximo natural.
 - iFood entrando na mesa (reservas + Tagme): quem controla a reserva controla a casa.
-- Influenciador com app próprio (Rolêduca) pode somar votação em grupo rápido.
 
 **Oportunidades:**
-- Ser o "Partiful com IA de lugares" pro Brasil: decisão em grupo é o buraco que ninguém ocupa.
-- Curadoria **de muitos** (curadores com nível e selo) contra curadoria de um só.
-- A casa paga por lead de grupo (aniversário, firma), não por anúncio — iFood e Tagme provam que a casa paga por mesa.
+- Posicionar como **"a turma decide, a comunidade cura"**: o diferencial é social e de curadoria, não a busca.
+- Ir fundo no que acontece depois de decidir (presença, conta, fotos, avaliação), que o Platoo trata pouco.
+- Casa paga por lead de grupo, não por anúncio.
 
 ## Fontes
 
+- Platoo: App Store (id6755364786) e platooapp.com.br
 - Rolêduca: roleduca.com.br, roleduca.com.br/sobre, Google Play (com.roleduca.app), newsletter comandaaberta.substack.com
 - Vippo, Onde, Where2GO, Em Pinheiros, Favorito, Beli, Howbout, Partiful: App Store
 - Hei App: ELLE (conteúdo de marca da Heineken)
