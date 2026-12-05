@@ -56,8 +56,29 @@ força é a voz de uma pessoa, fraqueza é escala e não ter turma nem avaliaç�
 - Ir fundo no que acontece depois de decidir (presença, conta, fotos, avaliação), que o Platoo trata pouco.
 - Casa paga por lead de grupo, não por anúncio.
 
+## Quem está por trás do Rolêduca: Nada Nunca (nadanunca.com.br)
+
+- **O que é:** "nada nunca foi tão bom consultoria em publicidade ltda." (São Paulo), uma "casa de vozes e comunidades,
+  fora do feed", com a tese de que "as plataformas são ponte, não casa". Fundador citado: Leonardo Castro.
+- **Frentes:** Rolêduca no ar (app, site, newsletter Comanda Aberta e "Dois Copos, Duas Medidas"); "a fórmula" (a frente
+  de clientes: quem contrata entra com o próprio nome); um canal de vídeo "no forno".
+- **Serviços vendidos:** voz e texto de produto, editorial assinado (newsletter, crônica, texto longo), roteiro de vídeo,
+  cardápio e carta de bebidas. No Rolêduca, o fundador escreveu os "motivos" (mini-crônicas de cada lugar), o texto da
+  marca, o fluxo e as microcopies; a curadoria é da @euviduca.
+- **Leitura:** o Rolêduca é **produto-vitrine de uma agência de conteúdo**, não uma startup de tecnologia. A força é
+  texto e voz (crônicas, newsletter, influenciadora); a receita provável vem da agência (contratos de voz, conteúdo e
+  cardápio para marcas e casas) e de anúncios no app. Não há sinal de grupo, votação, avaliação ou expansão de cidade.
+
+**O que levar disso pro rolê.:**
+- **Motivo com voz:** o "por que ir" de cada lugar curado escrito pelo curador, curto e com personalidade (a IA só
+  completa quando não houver) — o Rolêduca prova que o texto é o produto.
+- **Newsletter/canal semanal** junto dos "Rolês da semana" (N1), com crônica curta de um curador.
+- **Parceria em vez de briga:** convidar vozes como a da Viduca como curadoras-âncora de um bairro ou trilha, com selo
+  próprio — o rolê. traz a turma e a votação, a voz traz audiência.
+
 ## Fontes
 
+- Nada Nunca: nadanunca.com.br, /sobre e /portfolio; Comanda Aberta (Substack)
 - Platoo: App Store (id6755364786) e platooapp.com.br
 - Rolêduca: roleduca.com.br, roleduca.com.br/sobre, Google Play (com.roleduca.app), newsletter comandaaberta.substack.com
 - Vippo, Onde, Where2GO, Em Pinheiros, Favorito, Beli, Howbout, Partiful: App Store

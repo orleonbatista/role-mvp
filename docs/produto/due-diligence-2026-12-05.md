@@ -63,7 +63,8 @@ Detalhe em [concorrentes-2026-12.md](concorrentes-2026-12.md). Resumo:
   com cardápio). O diferencial do rolê. passa a ser **social e de curadoria**: curadores com nível e moderação,
   avaliação que vira curadoria, a turma mexendo na votação ("pedir outra coisa", sugestões) e o pós-decisão (presença,
   conta, fotos, quem leva o quê, arte de Story).
-- **Editorial:** Rolêduca (SP, curadoria de uma influenciadora, "Pergunte à Viduca", trilhas, cardápio da semana).
+- **Editorial:** Rolêduca (SP, curadoria de uma influenciadora, "Pergunte à Viduca", trilhas, cardápio da semana),
+  produto-vitrine da agência de conteúdo Nada Nunca: força em voz e texto, não em tecnologia nem em grupo.
 - **Ameaças:** Platoo em SP com cardápio e reserva e entregas semanais; mensageiros com planejamento embutido
   (Snapchat, set/2026); iFood entrando em reservas e na Tagme (jun/2026).
 - **Notas de produto que o rolê. ainda não tem e os concorrentes mostram que funcionam:** seleção semanal editorial,
@@ -91,6 +92,8 @@ fazer agora.
 | N13 | **Voto de aprovação:** cada pessoa marca sim / talvez / não em todas as opções (em vez de um voto só); o placar mostra a que menos gente rejeita | Platoo | Consenso de grupo real: evita ganhar a opção que metade odeia | P | |
 | N14 | **Cardápio da casa:** a casa verificada manda a foto do cardápio, a IA extrai pratos e preços; o pedido passa a achar "onde tem omakase até R$ 150" | Platoo (busca no cardápio) | Fecha a maior vantagem do Platoo sem depender do Google | M | Casas que mandem o cardápio |
 | N15 | **Diário de rolês:** linha do tempo das saídas com fotos, notas e casas mais visitadas (já temos avaliações, fotos e votações) | Platoo (diário), Beli | Retenção e motivo pra avaliar | P | |
+| N16 | **Motivo com voz:** o curador escreve o "por que ir" (2 linhas) e ele aparece no lugar do motivo da IA; Rolês da semana viram newsletter/canal | Rolêduca / Nada Nunca | Texto com personalidade é o que diferencia curadoria de lista | P | |
+| N17 | **Curador-âncora convidado:** voz conhecida (ex.: influenciadora de rolê) com selo próprio cuidando de um bairro ou trilha | Rolêduca | Audiência + credibilidade na largada da curadoria | P | Acordo com a pessoa |
 | N12 | **Rolê com gente nova** (grupos pequenos por afinidade) | Timeleft, Confra | Crescimento fora da turma | G | Verificação de identidade e moderação (fase C) |
 
 **Sugestão de próxima leva (só o que não depende de ninguém):** N13 (aprovação), N4 (compatibilidade de gosto), N3
