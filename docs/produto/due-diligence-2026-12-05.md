@@ -1,4 +1,4 @@
-# Due diligence 3 · 05/12/2026
+# Due diligence 3 · 05/12/2026 (revisada com concorrentes)
 
 Terceira rodada, agora com o backend na AWS (CloudFront + Lambda + Postgres + S3). Cobre CI/CD, a auditoria
 de telas em 3 aparelhos, segurança, custo e o que ficou pendente. A anterior (27/11) está em
@@ -53,6 +53,44 @@ Resultados ficaram ~1 s mais lentos: a extração agora devolve o local (com cid
 | Sem CSP | Google Maps/Places, login Google, TikTok e Spotify em iframe exigem uma lista grande de origens; um erro ali quebra o app | Implementar em modo report-only primeiro |
 | Uma conta e um ambiente (teste) | Não há produção separada; os dados do Google em teste não seguem a regra de produção | Decisão de lançamento |
 | iOS: link do WhatsApp sempre abre no Safari | O iOS não deixa app instalado pela web capturar link | App nativo |
+
+## Mercado e concorrentes
+
+Detalhe em [concorrentes-2026-12.md](concorrentes-2026-12.md). Resumo:
+
+- **Posição:** nenhum app no Brasil fecha o ciclo pedido → IA com motivo → votação da turma → fechar → avaliar. Quem
+  tem IA de lugares (Rolêduca, Vippo) não decide em grupo; quem decide em grupo (Partiful, Howbout, Snapchat, apps
+  pequenos daqui) não sabe de lugar.
+- **Mais próximo:** Rolêduca (SP, curadoria de uma influenciadora, "Pergunte à Viduca", trilhas por ocasião, cardápio
+  da semana, ~500 lugares, com anúncios).
+- **Ameaças:** mensageiros com planejamento embutido (Snapchat, set/2026); iFood entrando em reservas e na Tagme
+  (jun/2026); influenciador com app somando votação.
+- **Notas de produto que o rolê. ainda não tem e os concorrentes mostram que funcionam:** seleção semanal editorial,
+  trilhas por ocasião, aberto agora + check-in, ranking pessoal e compatibilidade de gosto, disponibilidade da turma,
+  reserva com um toque.
+
+## Backlog novo (vindo da análise de concorrentes)
+
+Ordem por impacto no ciclo (pedido → votação → fechar → avaliar) e por esforço. **Depende de** em branco = posso
+fazer agora.
+
+| # | Feature | Inspirado em | Por que importa pro rolê. | Esforço | Depende de |
+|---|---|---|---|---|---|
+| N1 | **Rolês da semana:** seleção semanal feita pelos curadores (nível alto), na Home e num link pra mandar no grupo | Rolêduca (cardápio da semana), newsletter | Dá motivo pra abrir o app sem ter pedido; vira conteúdo pro Story | P | |
+| N2 | **Trilhas por ocasião** com nome de gente ("date que não gosta de conversar", "quando não é você que paga", "só vou tomar uma"): atalhos que viram pedido pronto | Rolêduca, Vippo | Encurta o primeiro pedido; reaproveita a IA e a curadoria | P | |
+| N3 | **Quando todo mundo pode:** cada pessoa marca os dias livres da semana no link; a votação sugere o horário que mais gente pode | Howbout, Partiful (enquete de data) | Hoje a turma vota só nos horários que a autora pôs | M | |
+| N4 | **Compatibilidade de gosto da turma:** a IA pesa o gosto de quem já votou (estilos e avaliações) ao sugerir e no "pedir outra coisa"; selo "combina com 4 de 5" | Beli (Match Score) | Recomendação de grupo de verdade, não da autora só | M | |
+| N5 | **Aberto agora perto de mim + "estou aqui":** lista do que está aberto num raio curto e check-in por localização que valida a avaliação ("foi mesmo") | Rolêduca (navegando), Onde | Combate avaliação falsa; dá uso espontâneo | M | |
+| N6 | **Este ou aquele?:** ranking pessoal por comparação entre lugares que a pessoa avaliou; alimenta o gosto e o perfil | Beli | Gosto mais fino sem formulário; viciante | M | |
+| N7 | **Reservar com um toque** no rolê fechado: abre a reserva da casa (iFood Reservas, Tagme, TheFork, WhatsApp da casa) com data, hora e tamanho do grupo | iFood Reservas, Tagme, TheFork | Fecha o ciclo até a mesa; base pro lead de grupo pago | M | Links de reserva públicos; parceria só pra comissão |
+| N8 | **Mural da casa pra grupos:** casa verificada vê pedidos de grupo do bairro (sem dados pessoais) e manda uma oferta que entra como opção marcada "oferta" | TheFork (descontos), iFood | Primeira receita: casa paga por lead de grupo | G | Validar com 10 casas (piloto) |
+| N9 | **Votação dentro do WhatsApp:** número do rolê. que entra no grupo, recebe o pedido e manda a enquete com as opções | Snapchat (eventos no mensageiro) | Defesa contra o mensageiro engolir o planejamento | G | Conta WhatsApp Business (Meta) |
+| N10 | **Ingressos de evento** (Sympla, Shotgun) com link de afiliado na ficha do evento | Partiful (ingressos), Sympla | Receita por evento | P | Programa de afiliados |
+| N11 | **Trilha patrocinada por marca** (ex.: bebida), marcada como patrocinada, sem mexer no ranking orgânico | Hei App (Heineken) | Receita sem anúncio no meio da lista | M | Comercial |
+| N12 | **Rolê com gente nova** (grupos pequenos por afinidade) | Timeleft, Confra | Crescimento fora da turma | G | Verificação de identidade e moderação (fase C) |
+
+**Sugestão de próxima leva (só o que não depende de ninguém):** N1, N2, N3, N4. Juntas atacam o que nenhum
+concorrente tem (decisão em grupo melhor) e o que o Rolêduca faz bem (conteúdo semanal e trilhas).
 
 ## Pipeline depois da revisão
 

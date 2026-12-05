@@ -111,7 +111,7 @@ convite com lista de presença já estão no ar. O que falta:
 | 15 | ✅ Denúncia com peso por confiança + IA na 1ª denúncia; `/regras` (05/12) | — |
 | 16 | Stack de produção separada da de teste (lá o Google só pode guardar place_id e lat/lng) | Decisão de lançamento |
 
-Due diligence de 05/12: [due-diligence-2026-12-05.md](due-diligence-2026-12-05.md).
+Due diligence de 05/12: [due-diligence-2026-12-05.md](due-diligence-2026-12-05.md) · concorrentes: [concorrentes-2026-12.md](concorrentes-2026-12.md) · backlog novo (N1–N12) na due diligence.
 
 ## Backlog priorizado (histórico, até 27/11)
 
