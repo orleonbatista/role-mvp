@@ -23,6 +23,17 @@ EOF
 **Resultado:** o status fica nos check-runs do commit; o log completo em
 `s3://role-tfstate-160767497099/ci/latest-<stack>.log` (e um por execução).
 
+## Estado atual (05/12): ambiente `test` destruído
+
+`destroy` rodado pelo pipeline em 05/12 com snapshot final do banco **`role-test-final-20261205`** (dados migrados
+do PC + uso de 04/12). Continuam de pé: bootstrap (estado, OIDC `role-deploy`, alarmes e orçamentos), parâmetros
+`/role/test/state/*`, `/role/test/secrets/*` e o snapshot. O app no GitHub Pages fica sem backend até subir de novo
+(o `config/llm.json` ainda aponta pro CloudFront antigo).
+
+Subir de novo com os dados: dispatch `apply` com `extra: "-var restore_snapshot_id=role-test-final-20261205"`
+→ `migrate` não precisa (o usuário `role_app` vem no snapshot) → atualizar `config/llm.json` com a URL nova do
+CloudFront (o domínio muda) → incluir o domínio novo na chave do Places e no cliente OAuth do Google.
+
 ## Backend (Lambda da API)
 
 App: `https://dhobhlttkxyfi.cloudfront.net/` (publicado pelo job `aws` do [`pages.yml`](../../.github/workflows/pages.yml)
