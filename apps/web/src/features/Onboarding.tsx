@@ -168,7 +168,7 @@ export function Onboarding() {
                   <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 size-5 shrink-0 accent-[#c6ff3d]" />
                   <span>
                     Concordo em salvar meu nome, gosto e região (~1 km) pra montar recomendações e as votações com a minha turma.{' '}
-                    <Link to="/privacidade" className="text-accent underline-offset-4 hover:underline">Aviso de privacidade</Link> · dá pra apagar tudo no Perfil.
+                    <Link to="/privacidade" className="hit text-accent underline-offset-4 hover:underline">Aviso de privacidade</Link> · dá pra apagar tudo no Perfil.
                   </span>
                 </label>
                             </>

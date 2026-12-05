@@ -45,7 +45,9 @@ async function audit(page: Page, screen: string, device: string, out: { screens:
       if (!isField && (b.width + hit[0] < 32 || b.height + hit[1] < 32) && !el.closest('p, li span')) f.push({ kind: 'alvo-pequeno', detail: `${desc(el)} ${Math.round(b.width)}×${Math.round(b.height)}` })
     }
     // texto: tamanho e contraste aproximado contra o fundo opaco mais próximo
-    const rgb = (c: string) => (c.match(/[\d.]+/g) ?? []).map(Number)
+    // Tailwind 4 usa oklch()/color-mix(): converte qualquer cor CSS pra rgba pelo canvas (ler os números direto dava 1,05:1)
+    const cx2 = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true })!
+    const rgb = (c: string) => { cx2.clearRect(0, 0, 1, 1); cx2.fillStyle = '#000'; cx2.fillStyle = c; cx2.fillRect(0, 0, 1, 1); const [r, g, b, a] = cx2.getImageData(0, 0, 1, 1).data; return a === 0 ? [] : [r, g, b, a / 255] }
     const lum = ([r, g, b]: number[]) => { const a = [r, g, b].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }); return 0.2126 * a[0] + 0.7152 * a[1] + 0.0722 * a[2] }
     const bgOf = (el: Element | null): number[] => {
       let bg = [11, 11, 12]

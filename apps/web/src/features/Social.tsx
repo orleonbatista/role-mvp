@@ -86,7 +86,7 @@ export function SocialPage() {
           <div className="mb-3 flex items-center justify-between">
             <div className="flex gap-1 rounded-full bg-white/[0.05] p-0.5 text-[12px]">
               {(['amigos', 'geral'] as const).map((x) => (
-                <button key={x} onClick={() => setScope(x)} className={cx('h-7 rounded-full px-3', scope === x ? 'bg-surface-2 text-ink' : 'text-mute')}>{x === 'amigos' ? 'Você e amigos' : 'Geral'}</button>
+                <button key={x} onClick={() => setScope(x)} className={cx('h-9 rounded-full px-3.5', scope === x ? 'bg-surface-2 text-ink' : 'text-mute')}>{x === 'amigos' ? 'Você e amigos' : 'Geral'}</button>
               ))}
             </div>
             {me?.hood && <button onClick={() => setHoodOnly((x) => !x)} className="hit text-[12px] text-accent">{hoodOnly ? 'todos os bairros' : `só ${me.hood}`}</button>}

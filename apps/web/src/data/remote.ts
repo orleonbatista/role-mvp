@@ -123,7 +123,21 @@ export function ensureSession(): Promise<boolean> {
 /** este aparelho já teve sessão e perdeu o token (limpou dados?): só volta entrando com Google */
 export let sessionLost = false
 
+/* no máximo 4 chamadas ao servidor ao mesmo tempo por aparelho: a conta da AWS ainda tem limite baixo de execuções
+   simultâneas (10, aumento pedido), e uma tela que dispara 12 leituras de uma vez tomava 429 da Lambda */
+const MAX_INFLIGHT = 4
+let inflight = 0
+const waiting: (() => void)[] = []
+async function slot() { if (inflight >= MAX_INFLIGHT) await new Promise<void>((r) => waiting.push(r)); inflight++ }
+function release() { inflight--; waiting.shift()?.() }
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
 async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown, opts: { admin?: boolean; timeout?: number } = {}, retried = false): Promise<T | null> {
+  await slot()
+  try { return await callOnce<T>(method, path, body, opts, retried) } finally { release() }
+}
+
+async function callOnce<T>(method: 'GET' | 'POST', path: string, body?: unknown, opts: { admin?: boolean; timeout?: number } = {}, retried = false, tries = 0): Promise<T | null> {
   const base = await apiBase()
   if (!base) return null
   // toda chamada espera a sessão: deixar leitura ir sem ela criava corrida (a leitura sem token voltava 401 depois que
@@ -149,14 +163,20 @@ async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown, opt
       // só descarta o token se foi ele que o servidor recusou; sem token, só tenta de novo com o atual
       if (j?.error === 'session') {
         if (sentWith && getSession() === sentWith) setSession(null)
-        if (getSession() || (await ensureSession())) return call<T>(method, path, body, opts, true)
+        if (getSession() || (await ensureSession())) return callOnce<T>(method, path, body, opts, true)
       }
+    }
+    // 429 da Lambda (muitas execuções ao mesmo tempo) é passageiro: tenta de novo com espera crescente (leitura até 2x;
+    // escrita uma vez, só quando o servidor nem chegou a rodar, que é o caso do 429 de concorrência)
+    if (r.status === 429 && tries < (method === 'GET' ? 2 : 1) && !(await r.clone().json().catch(() => null))?.error) {
+      await sleep(350 * 2 ** tries + Math.random() * 300)
+      return callOnce<T>(method, path, body, opts, retried, tries + 1)
     }
     if (!r.ok) return null
     return (await r.json()) as T
   } catch {
     // o endereço guardado pode ter mudado (túnel novo): confere de novo uma vez antes de desistir
-    if (!retried) { const b = await apiBase(true); if (b && b !== base) return call<T>(method, path, body, opts, true) }
+    if (!retried) { const b = await apiBase(true); if (b && b !== base) return callOnce<T>(method, path, body, opts, true) }
     markDown()
     health = { at: Date.now(), base: null }
     return null
