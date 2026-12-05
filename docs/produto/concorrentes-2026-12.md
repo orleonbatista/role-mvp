@@ -17,6 +17,7 @@ Pesquisa feita em 05/12/2026 (lojas de apps, sites oficiais e imprensa). Foco: q
 | **Partiful** (EUA) | Convite de evento, lista de presença, enquete de data, fotos, links de pagamento; ingressos desde jun/2026 | Não | Enquete de data | — | Global |
 | **Howbout** (Reino Unido) | Calendário social: disponibilidade dos amigos, planos, enquetes, chat por plano; assinatura | Não | Enquete + agenda | — | Global |
 | **Snapchat (eventos)** | Planejamento de rolê dentro do mensageiro (set/2026) | — | Sim | — | Global |
+| **Rolezeiros** (BR) | Planejador de **viagem** em grupo: convite por link, roteiro dia a dia com IA (créditos pagos), divisão de despesas com Pix, agenda e mapa, álbum | Sim (roteiro) | Planeja junto, sem votação | — | Android e web; iOS "em breve" |
 | **Timeleft / Confra** | Jantar com desconhecidos (grupos por perfil), pago | Matching | O app escolhe | — | SP, RJ, BH, Campinas |
 | **iFood Reservas / Tagme / TheFork / Resy** | Reserva de mesa, descontos e benefício de cartão; iFood lançou reservas em jun/2026 e investiu na Tagme | Não | Não | Rede de casas | Brasil |
 | **Sympla / Eventim / Shotgun** | Ingressos e agenda de eventos | Não | Não | — | Brasil |
@@ -42,6 +43,10 @@ em MG, cadastro e reivindicação de ficha pela casa.
 - **O depois do "decidido":** lista de presença, dividir a conta com Pix, quem leva o quê, álbum de fotos, avaliação.
 - **Divulgação:** arte de Story e convite com QR, eventos com divulgação, link com prévia das opções.
 - **Qualquer cidade** pelo Google (o Platoo lista cidades atendidas).
+
+**Rolezeiros é adjacente, não direto:** o mesmo "rolê" no nome e a mesma turma, mas pra viagem (roteiro de dias,
+despesas). Vale como referência de monetização (créditos de IA avulsos) e como possível parceria (o rolê. cuida da
+noite na cidade; eles, da viagem).
 
 **O concorrente editorial é o Rolêduca:** mesma cidade e vocabulário, IA que responde com o motivo, trilhas por ocasião;
 força é a voz de uma pessoa, fraqueza é escala e não ter turma nem avaliação.
@@ -78,6 +83,7 @@ força é a voz de uma pessoa, fraqueza é escala e não ter turma nem avaliaç�
 
 ## Fontes
 
+- Rolezeiros: rolezeiros.app
 - Nada Nunca: nadanunca.com.br, /sobre e /portfolio; Comanda Aberta (Substack)
 - Platoo: App Store (id6755364786) e platooapp.com.br
 - Rolêduca: roleduca.com.br, roleduca.com.br/sobre, Google Play (com.roleduca.app), newsletter comandaaberta.substack.com
