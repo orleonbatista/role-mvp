@@ -142,8 +142,8 @@ export async function refineWithLLM(text: string, base: Criteria): Promise<Crite
     const budget = out.orcamento && out.orcamento.valor > 0 && /\d/.test(out.orcamento.trecho ?? '') && grounded(text, out.orcamento.trecho) ? out.orcamento.valor : undefined
     // união: regras garantem números/bairro/dia; o LLM soma sinônimos e contexto ancorados no texto
     const occasion = base.occasion ?? occ
-    const explicitNumber = /\d/.test(text)
-    const groupSize = explicitNumber && base.groupSize !== 4 ? base.groupSize
+    // as regras já leram número em dígito ou por extenso ("para duas pessoas"): vale o delas; 4 é o padrão sem número
+    const groupSize = base.groupSize !== 4 ? base.groupSize
       : people ?? (occasion === 'date' ? 2 : occasion === 'solo' ? 1 : base.groupSize)
     return {
       ...base,

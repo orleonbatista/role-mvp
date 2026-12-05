@@ -87,7 +87,7 @@ export function ProfilePage() {
       )}
 
       <section className="mt-8">
-        <SectionTitle aside={<span className="text-xs text-faint">sobe com o que a comunidade aceita</span>}>Nível de curador</SectionTitle>
+        <SectionTitle aside={<span className="text-xs text-faint">o que a comunidade aceita</span>}>Seu nível</SectionTitle>
         <div className="px-5"><MyCurator /></div>
       </section>
 

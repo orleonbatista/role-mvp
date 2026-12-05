@@ -146,8 +146,12 @@ export function parseRequest(text: string): Criteria {
   if (/sem limite|tanto faz o preco|nao importa o preco/.test(raw)) budget = undefined
 
   let groupSize: number | undefined
-  const g = raw.match(/(\d{1,3})\s*(pessoas|amigos|amigas|convidados|pax|pessoal)/) ?? raw.match(/(?:pra|para|somos|de)\s+(\d{1,3})\b(?!\s*(reais|conto|r\$|h\b|anos))/)
+  // números por extenso ("para duas pessoas", "somos cinco") viram dígito antes das regras de grupo
+  const rawN = raw.replace(/\b(uma|um|duas|dois|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|quinze|vinte|trinta)\b(?=\s+(pessoas|amigos|amigas|convidados|pax|pessoal|da galera|no total)|\s*$|\s+(e|com|pra|para|no|na|em|perto|proximo|hoje|amanha|sexta|sabado|domingo)\b)/g,
+    (w) => String(({ uma: 1, um: 1, duas: 2, dois: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, onze: 11, doze: 12, quinze: 15, vinte: 20, trinta: 30 } as Record<string, number>)[w]))
+  const g = rawN.match(/(\d{1,3})\s*(pessoas|amigos|amigas|convidados|pax|pessoal)/) ?? rawN.match(/(?:pra|para|somos|de)\s+(\d{1,3})\b(?!\s*(reais|conto|r\$|h\b|anos))/)
   if (g) groupSize = Number(g[1])
+  else if (/\b(a dois|casal|com (uma|um) (amiga|amigo|pessoa|crush)|eu e (ela|ele|minha|meu|a|o) \w+|so nos dois|nos dois)\b/.test(raw)) groupSize = 2
   if (!groupSize) groupSize = occasion === 'solo' ? 1 : occasion === 'date' ? 2 : /\bpais\b/.test(raw) ? 3 : 4
 
   // referência explícita ("perto da estação São Miguel Paulista") vale mais que bairro achado solto no texto: sem isso
