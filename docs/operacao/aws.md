@@ -109,3 +109,16 @@ a cota diária limita esse estrago. Fechamento total: chamadas ao Google pelo se
 | Fotos do Google com 429 | cota diária de fotos do Places estourada (E2E repetidos) | volta no dia seguinte; ajustar a cota no Google Cloud se for uso real |
 | IA cai com `gemini 503 high demand` | pico no Gemini e sem provedor reserva | pôr chave do Groq/OpenRouter em `/role/test/secrets/` |
 | `api.github.com/.../actions` 403 daqui | proxy do ambiente do Claude bloqueia a API de Actions | usar `dispatches` e check-runs |
+
+## CI/CD (05/12)
+
+- **CI** (`.github/workflows/ci.yml`), em todo push e PR: web (tipos, `npm run test:unit`, build) e api (Postgres 16
+  em container: sobe o servidor, `test/pg-static.mjs`, `test/smoke.mjs`). Push na main que muda `apps/api`,
+  `packages/shared` ou `infra` e passou → dispara o `infra` com `apply` do stack de teste (pula se o ambiente
+  estiver fora do ar, pra não recriar o que foi destruído de propósito).
+- **Deploy** (`pages.yml`): GitHub Pages (legado) e CloudFront/S3; sem cancelar no meio.
+- **E2E** (`e2e.yml`) depois de cada deploy e todo dia; **Auditoria** sob demanda; ambos no CloudFront (endereço do
+  `config/llm.json`).
+- **Monitor** a cada 15 min em `/gw/api/health`; **Dependabot** semanal.
+- Rodar local: `cd apps/api && ROLE_DB=pg DB_HOST=127.0.0.1 DB_NAME=roleapp DB_USER=role_app DB_PASSWORD=dev DB_SSL=off node server.mjs`
+  e, em outro terminal, `npm run test:pg` e `node test/smoke.mjs http://127.0.0.1:8787`.

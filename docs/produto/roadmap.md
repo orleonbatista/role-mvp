@@ -101,15 +101,17 @@ convite com lista de presença já estão no ar. O que falta:
 | 5 | Fallback de IA Groq/OpenRouter | Chaves criadas pelo Orleon |
 | 6 | Login leve (link mágico/OTP) além do Google | Provedor de e-mail/SMS (conta) |
 | 7 | Painel da casa: responder pedidos de grupo como lead; reserva em grupo de verdade (hoje é fake door) | Item 2 (validar demanda) |
-| 8 | Cadastro rico pela IA (rascunho da IA nos lugares perto de quem se cadastra) | — |
-| 9 | Custo do Google por SKU no painel `/testes` (o servidor já conta em `google_usage`) | — |
-| 10 | Prioridade de foto (casa/comunidade → Instagram → Google → ícone) e sugestões do Google no `/indicar` | — |
-| 11 | Integrações PWA sem conta: Threads/X, Telegram, TikTok na ficha e para indicar, grupo do WhatsApp na turma, trilha do Spotify | — |
+| 8 | Cadastro rico pela IA: coberto pelo resumo da IA na ficha (ao vivo); guardar rascunho derivado do Google esbarra na regra de produção | Decisão sobre dados do Google |
+| 9 | ✅ Custo do Google por SKU no `/testes` (05/12) | — |
+| 10 | ✅ Sugestões perto de quem cura no `/indicar`; foto casa/comunidade antes do Google (05/12). Falta o Instagram da casa | Instagram: app da Meta |
+| 11 | ✅ Threads/X/Telegram, TikTok na ficha e no `/indicar`, grupo do WhatsApp e trilha do Spotify na turma (05/12) | — |
 | 12 | Integrações com conta: Google Wallet, Apple Wallet, Splitwise, Reels | Contas de emissor/desenvolvedor (Orleon) |
 | 13 | App nativo (compartilhar para o app, check-in, widgets, Story com adesivo…) | Contas Apple/Google Play |
 | 14 | Teste em iPhone físico (notch, Uber/Waze/.ics) | Aparelho |
-| 15 | Moderação: ocultar sem depender de 3 denúncias/admin; regras públicas | — |
+| 15 | ✅ Denúncia com peso por confiança + IA na 1ª denúncia; `/regras` (05/12) | — |
 | 16 | Stack de produção separada da de teste (lá o Google só pode guardar place_id e lat/lng) | Decisão de lançamento |
+
+Due diligence de 05/12: [due-diligence-2026-12-05.md](due-diligence-2026-12-05.md).
 
 ## Backlog priorizado (histórico, até 27/11)
 

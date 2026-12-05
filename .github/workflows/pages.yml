@@ -88,6 +88,10 @@ jobs:
         working-directory: apps/web
         env:
           BASE_PATH: /
+          # og:url/og:image (prévia do WhatsApp) do próprio CloudFront, não do GitHub Pages
+          VITE_SITE_URL: ${{ steps.env.outputs.origin }}
+          # link de votação com prévia das opções (/og/r/:id na API, mesma origem)
+          VITE_SHARE_BASE: ${{ steps.env.outputs.origin }}/gw
           VITE_LLM_CONFIG_URL: /config/llm.json
           VITE_EVENTS_URL: https://raw.githubusercontent.com/${{ github.repository }}/main/config/eventos.json
           VITE_PLACES_KEY: ${{ secrets.PLACES_KEY }}

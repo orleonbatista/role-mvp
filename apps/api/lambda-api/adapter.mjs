@@ -22,6 +22,8 @@ export function siteOrigins(config) {
   const list = (process.env.ALLOWED_ORIGINS ?? DEFAULT_ORIGINS).split(',').map((x) => x.trim()).filter(Boolean)
   if (config?.site_origin && !list.includes(config.site_origin)) list.push(config.site_origin)
   process.env.ALLOWED_ORIGINS = list.join(',')
+  // prévia dinâmica (/og/r/:id) manda quem abre pro site da AWS, não pro GitHub Pages
+  if (config?.site_origin && !process.env.ROLE_SITE_URL) process.env.ROLE_SITE_URL = config.site_origin
 }
 
 const BIN = /^(image\/|application\/octet-stream|font\/)/
