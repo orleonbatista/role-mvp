@@ -21,7 +21,7 @@ A regra que dispensa o NAT: dentro da VPC só a API, falando com RDS, DynamoDB e
 
 1. **Orçamentos**: conta US$ 30/mês sem descontar crédito (avisa no 1º centavo, 50%, previsão de 100%; 100% real aciona o freio) e um por serviço (alerta em 80%).
 2. **Anomalia**: Cost Anomaly Detection por serviço, impacto ≥ US$ 1.
-3. **Uso em minutos**: Lambda > 25 mil invocações/dia por função, logs > 130 MB/dia, DynamoDB > 70% da capacidade, DLQ, RDS (CPU, disco, crédito de CPU); fatura estimada > US$ 1 (us-east-1).
+3. **Uso em minutos**: Lambda > 25 mil invocações/dia por função, logs > 130 MB/dia, DynamoDB > 70% da capacidade, DLQ, RDS (CPU, disco, crédito de CPU cobrado); fatura estimada > US$ 1 (us-east-1).
 4. **Freio**: um dia de limite de Lambda em 1 hora, ou orçamento a 100%, zera a concorrência das Lambdas com `kill=true` (CloudFront mostra a página de manutenção) e aplica Deny no papel de deploy. `make freio-off` religa.
 
 ## Como roda (controle pelo chat)
