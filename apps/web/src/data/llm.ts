@@ -25,6 +25,23 @@ let cfg: { at: number; value: GatewayConfig | null } | null = null
 let downUntil = 0
 
 let cfgInflight: Promise<GatewayConfig | null> | null = null
+/** IA ocupada no servidor (429 ai_busy): o semáforo deixa poucas chamadas de IA ao mesmo tempo porque a cota de
+ *  Lambda da conta é baixa (10). É passageiro: espera o Retry-After (até 5 s) e tenta uma vez de novo. */
+async function gatewayPost(url: string, init: RequestInit): Promise<Response> {
+  const res = await fetch(url, init)
+  if (res.status !== 429) return res
+  const j = await res.clone().json().catch(() => null)
+  if (j?.error !== 'ai_busy') return res
+  const wait = Math.min(5, Number(res.headers.get('retry-after')) || 3) * 1000
+  const signal = init.signal
+  await new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason)
+    const t = setTimeout(resolve, wait)
+    signal?.addEventListener('abort', () => { clearTimeout(t); reject(signal.reason) }, { once: true })
+  })
+  return fetch(url, init)
+}
+
 export async function gatewayConfig(force = false): Promise<GatewayConfig | null> {
   if (cfgInflight && !force) return cfgInflight
   cfgInflight = loadConfig(force).finally(() => { cfgInflight = null })
@@ -139,7 +156,7 @@ async function askLLMRaw(text: string, signal?: AbortSignal): Promise<{ raw: LLM
   const c = await gatewayConfig()
   if (!c?.enabled || !c.url) return null
   try {
-    const res = await fetch(`${c.url}/extract`, { method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) })
+    const res = await gatewayPost(`${c.url}/extract`, { method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) })
     if (!res.ok) throw new Error(`gateway ${res.status}`)
     const j = await res.json()
     return { raw: j.raw ?? {}, model: j.model ?? c.model ?? 'LLM', via: j.via ?? (c.owner && c.owner !== 'override' ? `GPU do ${c.owner}` : 'GPU remota') }
@@ -220,7 +237,7 @@ export async function askPollLLM(question: string, pedido: string, facts: PlaceF
     if (Date.now() < downUntil) return null
     const c = await gatewayConfig()
     if (!c?.enabled || !c.url) return null
-    const res = await fetch(`${c.url}/ask`, { method: 'POST', signal: ctrl.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question, pedido, facts }) })
+    const res = await gatewayPost(`${c.url}/ask`, { method: 'POST', signal: ctrl.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question, pedido, facts }) })
     if (!res.ok) throw new Error(`gateway ${res.status}`)
     const j = await res.json()
     return { answer: j.answer, model: j.model, via: j.via ?? (c.owner && c.owner !== 'override' ? `GPU do ${c.owner}` : 'GPU remota'), ms: Math.round(performance.now() - t0) }
@@ -248,7 +265,7 @@ export async function pickWithLLM(pedido: string, cands: PickFact[]): Promise<{ 
     if (Date.now() < downUntil) return null
     const c = await gatewayConfig()
     if (!c?.enabled || !c.url) return null
-    const res = await fetch(`${c.url}/pick`, { method: 'POST', signal: ctrl.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pedido, cands }) })
+    const res = await gatewayPost(`${c.url}/pick`, { method: 'POST', signal: ctrl.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pedido, cands }) })
     if (!res.ok) throw new Error(`gateway ${res.status}`)
     const j = await res.json()
     return { escolhas: j.escolhas ?? [], ms: Math.round(performance.now() - t0) }
@@ -272,7 +289,7 @@ export async function placeSummaryLLM(input: { placeId: string; name: string; ki
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), 35000)
   try {
-    const res = await fetch(`${c.url}/summary`, { method: 'POST', signal: ctrl.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) })
+    const res = await gatewayPost(`${c.url}/summary`, { method: 'POST', signal: ctrl.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) })
     if (!res.ok) return null
     return await res.json()
   } catch {
@@ -288,7 +305,7 @@ export async function linkPlaceLLM(url: string): Promise<LinkPlace | null> {
   const c = await gatewayConfig()
   if (!c?.enabled || !c.url) return null
   try {
-    const res = await fetch(`${c.url}/linkplace`, { method: 'POST', signal: AbortSignal.timeout(20000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) })
+    const res = await gatewayPost(`${c.url}/linkplace`, { method: 'POST', signal: AbortSignal.timeout(20000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) })
     return res.ok ? await res.json() : null
   } catch { return null }
 }

@@ -97,7 +97,7 @@ resource "aws_lambda_function" "ai" {
   memory_size                    = 512
   timeout                        = 45 # IA com fallback entre provedores; o CloudFront espera até 50 s
   reserved_concurrent_executions = var.ai_reserved_concurrency
-  environment { variables = merge(local.common_env, { NODE_OPTIONS = "--enable-source-maps --disable-warning=ExperimentalWarning" }) }
+  environment { variables = merge(local.common_env, { NODE_OPTIONS = "--enable-source-maps --disable-warning=ExperimentalWarning", AI_MAX_INFLIGHT = tostring(var.ai_max_inflight) }) }
   logging_config {
     log_format            = "JSON"
     application_log_level = "INFO"

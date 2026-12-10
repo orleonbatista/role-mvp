@@ -41,3 +41,9 @@ variable "ai_reserved_concurrency" {
   type    = number
   default = -1
 }
+
+variable "ai_max_inflight" {
+  description = "Chamadas de IA simultâneas na conta (semáforo no DynamoDB). 0 desliga."
+  type        = number
+  default     = 3
+}

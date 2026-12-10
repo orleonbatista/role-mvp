@@ -176,6 +176,10 @@ resource "aws_scheduler_schedule" "tick" {
     arn      = aws_lambda_function.this.arn
     role_arn = aws_iam_role.tick[0].arn
     input    = jsonencode({ action = "tick" })
-    retry_policy { maximum_retry_attempts = 0 }
+    # Com a cota de 10 execuções, um tick pode tomar throttle: tenta de novo, mas sem passar do próximo tick.
+    retry_policy {
+      maximum_retry_attempts       = 2
+      maximum_event_age_in_seconds = 240
+    }
   }
 }

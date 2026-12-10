@@ -105,7 +105,8 @@ variable "extra_callback_urls" {
 }
 
 # Concorrência reservada por função: isola a API (rápida) da IA (lenta). -1 = sem reserva.
-# Só dá pra reservar com a cota da conta acima de 100 (pedido de 10 -> 1000 aberto em 04/12).
+# A AWS exige 100 execuções livres na conta, então só dá pra reservar com cota acima de 100. A cota de us-east-2
+# é 10 (pedido de 1000 negado em 07/12); o plan falha se a soma das reservas não couber (guarda em main.tf).
 # Atenção: o freio zera a concorrência; um apply durante o freio devolve estes valores.
 variable "api_reserved_concurrency" {
   type    = number
@@ -114,4 +115,15 @@ variable "api_reserved_concurrency" {
 variable "ai_reserved_concurrency" {
   type    = number
   default = -1
+}
+
+# Quantas chamadas de IA podem rodar ao mesmo tempo na conta (semáforo no DynamoDB, ver lambda-ai/semaphore.mjs).
+# Com a cota de 10, 3 deixam pelo menos 7 vagas para a API. 0 desliga o semáforo.
+variable "ai_max_inflight" {
+  type    = number
+  default = 3
+  validation {
+    condition     = var.ai_max_inflight >= 0 && var.ai_max_inflight == floor(var.ai_max_inflight)
+    error_message = "ai_max_inflight precisa ser um inteiro >= 0."
+  }
 }
