@@ -89,7 +89,7 @@ resource "aws_iam_role_policy" "ai" {
 resource "aws_lambda_function" "ai" {
   function_name                  = "${local.prefix}-ai"
   role                           = aws_iam_role.ai.arn
-  runtime                        = "nodejs22.x"
+  runtime                        = "nodejs24.x"
   architectures                  = ["arm64"]
   handler                        = "index.handler"
   filename                       = data.archive_file.ai.output_path
@@ -186,7 +186,7 @@ resource "aws_iam_role_policy" "worker" {
 resource "aws_lambda_function" "worker" {
   function_name    = "${local.prefix}-worker"
   role             = aws_iam_role.worker.arn
-  runtime          = "nodejs22.x"
+  runtime          = "nodejs24.x"
   architectures    = ["arm64"]
   handler          = "index.handler"
   filename         = data.archive_file.worker.output_path

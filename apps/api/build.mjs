@@ -6,7 +6,7 @@ import { rmSync } from 'node:fs'
 const common = {
   bundle: true,
   platform: 'node',
-  target: 'node22',
+  target: 'node24',
   format: 'esm',
   outExtension: { '.js': '.mjs' },
   external: ['pg-native'],
