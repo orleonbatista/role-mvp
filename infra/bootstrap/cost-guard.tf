@@ -323,7 +323,7 @@ resource "aws_cloudwatch_log_group" "freio" {
 resource "aws_lambda_function" "freio" {
   function_name    = "${var.project}-freio"
   role             = aws_iam_role.freio.arn
-  runtime          = "nodejs22.x"
+  runtime          = "nodejs24.x"
   architectures    = ["arm64"]
   handler          = "index.handler"
   filename         = data.archive_file.freio.output_path

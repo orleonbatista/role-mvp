@@ -57,7 +57,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm, cache-dependency-path: apps/api/package-lock.json }
+        with: { node-version: 24, cache: npm, cache-dependency-path: apps/api/package-lock.json }
       - run: npm ci --no-audit --no-fund
       - name: sintaxe
         run: for f in *.mjs lambda-*/*.mjs; do node --check "$f"; done

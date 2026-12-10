@@ -93,7 +93,7 @@ resource "aws_cloudwatch_log_group" "this" {
 resource "aws_lambda_function" "this" {
   function_name                  = local.name
   role                           = aws_iam_role.this.arn
-  runtime                        = "nodejs22.x"
+  runtime                        = "nodejs24.x"
   architectures                  = ["arm64"]
   handler                        = "index.handler"
   filename                       = data.archive_file.code.output_path
