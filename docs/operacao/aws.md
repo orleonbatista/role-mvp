@@ -58,10 +58,21 @@ pré-assinado → `import` → objeto apagado. Resultado: 34 tabelas, 100% das l
 
 ### Concorrência
 
-Cota de execuções simultâneas da conta: 10 (pedido de aumento para 1000 aberto em 04/12, Service Quotas).
-Quando subir, reservar por função em `test.tfvars`: `api_reserved_concurrency` e `ai_reserved_concurrency`
-(a AWS exige 100 livres na conta, por isso não dá com 10). O freio zera a concorrência; um `apply` durante o
-freio devolve os valores reservados.
+Cota de execuções simultâneas da conta: 10. O pedido de 1000 (04/12) foi negado em 07/12: a AWS reavalia com mais
+histórico de uso. Enquanto isso:
+
+- **Sem reserva por função**: a AWS exige 100 livres na conta. O `plan` falha se `api_reserved_concurrency` +
+  `ai_reserved_concurrency` passar de cota − 100 (`terraform_data.lambda_concurrency_guard`).
+- **Semáforo da IA** (`apps/api/lambda-ai/semaphore.mjs`): no máximo `ai_max_inflight` (3) chamadas de IA ao mesmo
+  tempo, com lease de 50 s em itens `SEM#ai`/`slot#N` no DynamoDB. Acima disso a IA responde 429 `ai_busy` com
+  `Retry-After: 3`, e o site tenta de novo uma vez. Se o DynamoDB falhar, a chamada segue sem semáforo.
+- **Tick** com 2 retentativas (até 240 s), para um throttle não perder a rotina.
+- **Alarmes** `role-test-lambda-concorrencia` (≥ 8 simultâneas em 3 de 5 min) e `role-test-lambda-throttles`
+  (qualquer throttle em 5 min), no tópico de alertas.
+- **Pedir de novo** quando houver semanas de uso real com o alarme de concorrência disparando: pedir 200 (o menor
+  valor que libera reserva por função) e anexar o gráfico de `ConcurrentExecutions`.
+
+O freio zera a concorrência; um `apply` durante o freio devolve os valores reservados.
 
 ## Segredos
 

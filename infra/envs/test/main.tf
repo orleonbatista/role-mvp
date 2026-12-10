@@ -104,6 +104,7 @@ module "workers" {
   media_bucket_arn        = module.data.media_bucket_arn
   api_function_name       = module.api.function_name
   ai_reserved_concurrency = var.ai_reserved_concurrency
+  ai_max_inflight         = var.ai_max_inflight
   api_function_arn        = module.api.function_arn
   origin_verify           = random_password.origin_verify.result
   google_cache_ttl_days   = var.google_cache_ttl_days
@@ -121,6 +122,28 @@ module "web" {
   media_bucket_regional_domain = module.data.media_bucket_regional_domain
   origin_verify                = random_password.origin_verify.result
   force_destroy                = !var.deletion_protection
+}
+
+# Guarda da cota de concorrência: a AWS exige 100 execuções livres na conta, então reservar com a cota baixa
+# quebra o apply no meio. Aqui o plan já falha, com a conta explicada.
+data "aws_servicequotas_service_quota" "lambda_concurrency" {
+  service_code = "lambda"
+  quota_code   = "L-B99A9384" # Concurrent executions
+}
+
+locals {
+  lambda_reserved_total = sum([for v in [var.api_reserved_concurrency, var.ai_reserved_concurrency] : max(v, 0)])
+}
+
+resource "terraform_data" "lambda_concurrency_guard" {
+  input = local.lambda_reserved_total
+  lifecycle {
+    precondition {
+      # Sem reserva (tudo -1) sempre passa; com reserva, precisa sobrar 100 livres na conta.
+      condition     = local.lambda_reserved_total == 0 || local.lambda_reserved_total <= data.aws_servicequotas_service_quota.lambda_concurrency.value - 100
+      error_message = "Reserva de concorrência de ${local.lambda_reserved_total} não cabe: a cota de Lambda da conta é ${data.aws_servicequotas_service_quota.lambda_concurrency.value} e a AWS exige 100 livres. Deixe api_reserved_concurrency e ai_reserved_concurrency em -1 até a cota subir."
+    }
+  }
 }
 
 module "observability" {

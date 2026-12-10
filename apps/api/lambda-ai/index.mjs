@@ -1,17 +1,19 @@
 // Lambda de IA: /health, /extract, /ask, /pick, /summary (ai.mjs), fora da VPC e com limite de concorrência
-// próprio. Uma fila de IA lenta não tira vaga da API de dados. O que o prompt precisa do banco (exemplos parecidos,
+// próprio (semáforo no DynamoDB, semaphore.mjs). Uma fila de IA lenta não tira vaga da API de dados. O que o prompt precisa do banco (exemplos parecidos,
 // textos da comunidade sobre o lugar) vem da Lambda da API por Invoke: de fora pra dentro, nunca o contrário.
 import http from 'node:http'
 import { mkdirSync } from 'node:fs'
 import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda'
 import { forward, siteOrigins, ssmPath } from '../lambda-api/adapter.mjs'
 import { makeAllowedOrigin } from '../http-util.mjs'
+import { createSemaphore } from './semaphore.mjs'
 
 const ENV = process.env.ENV ?? 'test'
 const DATA = '/tmp/data'
 const PORT = 8788
 const SECRET_ENV = { gemini_api_key: 'GEMINI_API_KEY', groq_api_key: 'GROQ_API_KEY', openrouter_api_key: 'OPENROUTER_API_KEY' }
 const lambda = new LambdaClient({})
+const semaphore = createSemaphore({ table: process.env.TABLE, max: Number(process.env.AI_MAX_INFLIGHT ?? 3) })
 
 async function fromApi(payload, fallback) {
   try {
@@ -60,5 +62,17 @@ export async function handler(event) {
   if ((event?.headers ?? {})['x-origin-verify'] !== process.env.ORIGIN_VERIFY) return { statusCode: 403, body: '{"error":"forbidden"}' }
   boot ??= bootstrap().catch((e) => { boot = null; throw e })
   await boot
-  return forward(event, PORT)
+  // Só as chamadas de IA (POST) disputam vaga no semáforo; /health e o preflight passam direto.
+  if ((event?.requestContext?.http?.method ?? 'GET') !== 'POST') return forward(event, PORT)
+  const owner = event?.requestContext?.requestId ?? `${Date.now()}-${Math.random()}`
+  const held = await semaphore.acquire(owner)
+  if (!held) {
+    console.log(JSON.stringify({ msg: 'ia ocupada', max: process.env.AI_MAX_INFLIGHT }))
+    return { statusCode: 429, headers: { 'content-type': 'application/json', 'retry-after': '3', 'cache-control': 'no-store' }, body: '{"error":"ai_busy"}' }
+  }
+  try {
+    return await forward(event, PORT)
+  } finally {
+    await semaphore.release(held, owner)
+  }
 }

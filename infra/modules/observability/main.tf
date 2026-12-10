@@ -72,6 +72,38 @@ resource "aws_cloudwatch_metric_alarm" "lambda_errors" {
   alarm_actions       = local.a
 }
 
+# Concorrência da conta: a cota de Lambda em us-east-2 é 10 (aumento negado pela AWS em 07/12) e não dá pra
+# reservar por função (a AWS exige 100 livres). Estes dois avisam antes do usuário sentir e são o histórico
+# de uso que a AWS pediu para reavaliar o aumento.
+resource "aws_cloudwatch_metric_alarm" "lambda_account_concurrency" {
+  alarm_name          = "${local.name}-lambda-concorrencia"
+  alarm_description   = "Execuções simultâneas de Lambda na conta perto da cota (${var.lambda_concurrency_alarm} de 10)"
+  namespace           = "AWS/Lambda"
+  metric_name         = "ConcurrentExecutions"
+  statistic           = "Maximum"
+  period              = 60
+  evaluation_periods  = 5
+  datapoints_to_alarm = 3
+  threshold           = var.lambda_concurrency_alarm
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.a
+}
+
+resource "aws_cloudwatch_metric_alarm" "lambda_account_throttles" {
+  alarm_name          = "${local.name}-lambda-throttles"
+  alarm_description   = "Alguma Lambda da conta tomou throttle (429) por falta de concorrência"
+  namespace           = "AWS/Lambda"
+  metric_name         = "Throttles"
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 0
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.a
+}
+
 # ---------------------------------------------------------------- logs
 resource "aws_cloudwatch_metric_alarm" "log_bytes" {
   for_each            = toset(var.log_groups)
@@ -191,6 +223,12 @@ variable "db_identifier" { type = string }
 variable "lambda_daily_invocations" {
   type    = number
   default = 25000
+}
+
+variable "lambda_concurrency_alarm" {
+  description = "Avisa quando a conta passa deste número de execuções simultâneas de Lambda (cota atual: 10)"
+  type        = number
+  default     = 8
 }
 
 variable "log_daily_mb" {
