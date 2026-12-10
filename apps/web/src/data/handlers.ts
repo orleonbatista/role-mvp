@@ -7,7 +7,7 @@ import type {
 import { confidenceOf, norm, introFor, parseRequest, rank, setMenus, setPersonal, timeOptions, toExample, unmetFor } from './ranker'
 import { eloBoost } from '../lib/elo'
 import { pickWithLLM, refineWithLLM } from './llm'
-import { googleBlocked } from '../lib/gbudget'
+import { googleWhy } from '../lib/gwhy'
 import { geocodeQuery, isGazetteer } from './gazetteer'
 import type { PickFact } from './llmPrompt'
 import { people } from './seeds/people'
@@ -19,7 +19,7 @@ import * as remote from './remote'
 import { track } from '../lib/track'
 import { moderationRules } from './llmPrompt'
 import { adoptSnaps, rememberPlace, snapsFor } from './gplaces'
-import { centerOf, cleanQuery, discoverForRequest, discoverForTaste, geocodeWhere, googleDown, limits } from '../lib/gdiscover'
+import { centerOf, cleanQuery, discoverForRequest, discoverForTaste, geocodeWhere, limits } from '../lib/gdiscover'
 import { snapOf } from '../lib/places'
 import { curationState } from '../lib/curation'
 
@@ -531,9 +531,9 @@ export const handlers = [
     const picked = await curateWithLLM(tmp, top, profile)
     if (picked) top = [...picked, ...top.filter((r) => !picked.some((p) => p.place.id === r.place.id))]
     track('quick_search', { n: top.length, niches: criteria.niches })
-    // sem Google (limite do dia ou fora): a tela avisa que só olhou os curados, em vez de fingir que achou o pedido
-    const degraded = !criteria.onlyCurated && (googleDown() || limits.basic || googleBlocked('text_pro') || googleBlocked('text_ent_atm'))
-    return HttpResponse.json({ criteria, degraded, term: cleanQuery(body.text).slice(0, 40), results: top.slice(0, 8).map((r) => ({ ...r, aiNote: r.aiNote ?? aiNotes.get(tmp.id)?.get(r.place.id) })) })
+    // sem Google: a tela avisa que só olhou os curados e diz qual limite foi (aparelho, mês, Google ou servidor)
+    const why = criteria.onlyCurated ? null : googleWhy()
+    return HttpResponse.json({ criteria, degraded: !!why, why, term: cleanQuery(body.text).slice(0, 40), results: top.slice(0, 8).map((r) => ({ ...r, aiNote: r.aiNote ?? aiNotes.get(tmp.id)?.get(r.place.id) })) })
   }),
 
   /* "pedir outra coisa" na votação: o pedido original + o ajuste da turma ("mais barato"). Mantém bairro, grupo e dia
@@ -571,8 +571,8 @@ export const handlers = [
     const picked = await curateWithLLM(tmp, top, profile)
     if (picked) top = [...picked, ...top.filter((r) => !picked.some((p) => p.place.id === r.place.id))]
     track('reprompt_search', { n: top.length, adj })
-    const degraded = !c.onlyCurated && (googleDown() || limits.basic || googleBlocked('text_pro') || googleBlocked('text_ent_atm'))
-    return HttpResponse.json({ criteria: c, degraded, results: top.slice(0, 3).map((r) => ({ ...r, aiNote: r.aiNote ?? aiNotes.get(tmp.id)?.get(r.place.id) })) })
+    const why = c.onlyCurated ? null : googleWhy()
+    return HttpResponse.json({ criteria: c, degraded: !!why, why, results: top.slice(0, 3).map((r) => ({ ...r, aiNote: r.aiNote ?? aiNotes.get(tmp.id)?.get(r.place.id) })) })
   }),
 
   http.post('/api/requests', async ({ request }) => {

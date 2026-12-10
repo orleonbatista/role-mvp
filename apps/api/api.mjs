@@ -455,7 +455,9 @@ export const validLatLng = (lat, lng) => Number.isFinite(lat) && Number.isFinite
    regra do Google é não guardar conteúdo além de place_id e coordenada). */
 export const GPHOTO_DAYS = 30
 const gHash = (name) => createHash('sha256').update(String(name)).digest('hex').slice(0, 32)
-export const gphotoName = (n) => /^places\/[A-Za-z0-9_-]{10,200}\/photos\/[A-Za-z0-9_-]{10,600}$/.test(String(n ?? ''))
+// a referência da foto na Places API (New) costuma passar de 600 caracteres: com o teto antigo (600) o servidor
+// recusava o nome (400), não guardava nada e cada aparelho pagava a mesma foto de novo (o S3 ficou vazio em dez/2026)
+export const gphotoName = (n) => /^places\/[A-Za-z0-9_-]{10,200}\/photos\/[A-Za-z0-9_-]{10,2000}$/.test(String(n ?? ''))
 export function gphotoGet(name) {
   const r = db.prepare('SELECT hash, at FROM gphotos WHERE hash = ?').get(gHash(name))
   return r && Date.now() - Number(r.at) < GPHOTO_DAYS * 86_400_000 ? `/media/g/${r.hash}.jpg` : null
@@ -463,7 +465,7 @@ export function gphotoGet(name) {
 export function gphotoPut(name, buf) {
   const hash = gHash(name)
   blob.put(`gphoto/${hash}.jpg`, buf)
-  db.prepare('INSERT OR REPLACE INTO gphotos (hash, name, bytes, at) VALUES (?, ?, ?, ?)').run(hash, String(name).slice(0, 900), buf.length, Date.now())
+  db.prepare('INSERT OR REPLACE INTO gphotos (hash, name, bytes, at) VALUES (?, ?, ?, ?)').run(hash, String(name).slice(0, 2300), buf.length, Date.now())
   return `/media/g/${hash}.jpg`
 }
 export function gphotoFile(hash) {
