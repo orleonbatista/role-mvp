@@ -139,7 +139,8 @@ resource "terraform_data" "lambda_concurrency_guard" {
   input = local.lambda_reserved_total
   lifecycle {
     precondition {
-      condition     = local.lambda_reserved_total <= data.aws_servicequotas_service_quota.lambda_concurrency.value - 100
+      # Sem reserva (tudo -1) sempre passa; com reserva, precisa sobrar 100 livres na conta.
+      condition     = local.lambda_reserved_total == 0 || local.lambda_reserved_total <= data.aws_servicequotas_service_quota.lambda_concurrency.value - 100
       error_message = "Reserva de concorrência de ${local.lambda_reserved_total} não cabe: a cota de Lambda da conta é ${data.aws_servicequotas_service_quota.lambda_concurrency.value} e a AWS exige 100 livres. Deixe api_reserved_concurrency e ai_reserved_concurrency em -1 até a cota subir."
     }
   }
