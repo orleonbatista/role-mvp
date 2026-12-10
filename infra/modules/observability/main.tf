@@ -167,15 +167,15 @@ resource "aws_cloudwatch_metric_alarm" "rds_storage" {
 
 resource "aws_cloudwatch_metric_alarm" "rds_cpu_credits" {
   alarm_name          = "${local.name}-rds-creditos-cpu"
-  alarm_description   = "t4g sem crédito de CPU: no modo unlimited isso vira cobrança"
+  alarm_description   = "t4g em modo unlimited cobrou crédito de CPU excedente. Saldo baixo não é sinal: toda instância nova começa com saldo 0."
   namespace           = "AWS/RDS"
-  metric_name         = "CPUCreditBalance"
+  metric_name         = "CPUSurplusCreditsCharged"
   dimensions          = { DBInstanceIdentifier = var.db_identifier }
-  statistic           = "Minimum"
-  period              = 300
-  evaluation_periods  = 3
-  threshold           = 20
-  comparison_operator = "LessThanThreshold"
+  statistic           = "Sum"
+  period              = 3600
+  evaluation_periods  = 1
+  threshold           = 0
+  comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "notBreaching"
   alarm_actions       = local.a
 }

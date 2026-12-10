@@ -97,7 +97,7 @@ a cota diária limita esse estrago. Fechamento total: chamadas ao Google pelo se
 | `AccessDenied ... service control policy` | região fora de `us-east-2` | usar Ohio ou liberar na SCP da conta de gerenciamento |
 | Job verde mas nada mudou | era o `plan` | conferir `action` no payload |
 | `DBName role cannot be used` | `role` é reservado no Postgres | banco se chama `roleapp` |
-| Alarme `rds-creditos-cpu` logo após criar | t4g nasce sem saldo de CPU | some sozinho em algumas horas |
+| Alarme `rds-creditos-cpu` | o t4g (modo unlimited) cobrou crédito de CPU excedente na última hora | ver `CPUUtilization` e conexões do RDS; se for carga normal, subir a classe |
 | `password authentication failed for user "role_admin"` | senha mestre do SSM diferente da do RDS | gerar nova (Secrets Manager `GetRandomPassword`), `ModifyDBInstance` + `PutParameter` com o mesmo valor |
 | `password authentication failed for user "role_app"` | `migrate` ainda não rodou | invocar `{"action":"migrate"}` |
 | `column ... already exists` na partida | duas Lambdas migrando juntas (antes da trava) | já resolvido: `pg_advisory_lock` + `ADD COLUMN IF NOT EXISTS` |
