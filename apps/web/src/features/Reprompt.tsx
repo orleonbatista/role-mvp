@@ -15,6 +15,7 @@ import { track } from '../lib/track'
 import { editOption, sendReprompt, syncRequest } from '../data/remote'
 import { placeById, isCurated } from '../data/seeds/places'
 import type { Ranked, RequestDetail } from '../lib/types'
+import { WHY_TEXT, type GoogleWhy } from '../lib/gwhy'
 
 /* "Pedir outra coisa": quem está votando pede um ajuste ("mais barato", "com área externa"), a IA busca de novo a
    partir do pedido original (mantém bairro, grupo e dia), a pessoa escolhe 1 ou 2 e eles entram na votação com o
@@ -51,7 +52,7 @@ function RepromptSheet({ d, voter, open, onClose, onAdded }: { d: RequestDetail;
   const [text, setText] = useState('')
   const [name, setName] = useState('')
   const [busy, setBusy] = useState<'search' | 'send' | null>(null)
-  const [res, setRes] = useState<{ results: Ranked[]; degraded?: boolean } | null>(null)
+  const [res, setRes] = useState<{ results: Ranked[]; degraded?: boolean; why?: GoogleWhy | null } | null>(null)
   const [pick, setPick] = useState<string[]>([])
   const who = (voter.trim() || name.trim() || me?.name.split(' ')[0] || '').slice(0, 40)
   const reset = () => { setRes(null); setPick([]) }
@@ -62,7 +63,7 @@ function RepromptSheet({ d, voter, open, onClose, onAdded }: { d: RequestDetail;
     setText(adj); setBusy('search'); reset()
     try {
       const r = await fetch('/api/reprompt-search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: d.request.id, text: adj }) })
-      const j = (await r.json()) as { results: Ranked[]; degraded?: boolean }
+      const j = (await r.json()) as { results: Ranked[]; degraded?: boolean; why?: GoogleWhy | null }
       setRes(j); setPick(j.results[0] ? [j.results[0].place.id] : [])
       track('reprompt_results', { n: j.results.length, degraded: !!j.degraded })
     } catch { setRes({ results: [] }) }
@@ -86,6 +87,8 @@ function RepromptSheet({ d, voter, open, onClose, onAdded }: { d: RequestDetail;
   }
 
   const results = res?.results ?? []
+  // por que ficou sem Google (resposta antiga sem "why" cai no aviso genérico de recusa do Google)
+  const why: GoogleWhy | null = res?.why ?? (res?.degraded ? 'google' : null)
   return (
     <Sheet open={open} onClose={onClose}>
       <p className="font-serif text-[28px] leading-tight">Pedir outra coisa</p>
@@ -112,11 +115,11 @@ function RepromptSheet({ d, voter, open, onClose, onAdded }: { d: RequestDetail;
       {res && (
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease }} className="mt-4">
           <p className="text-[13px] text-mute">
-            {results.length ? <>Pra “{text}”, a IA achou {results.length === 1 ? 'esta' : 'estas'}. Escolhe até 2:</> : res.degraded
-              ? 'O Google não respondeu agora (limite do dia) e nenhum lugar curado bate com o ajuste. Tenta mais tarde.'
+            {results.length ? <>Pra “{text}”, a IA achou {results.length === 1 ? 'esta' : 'estas'}. Escolhe até 2:</> : why
+              ? `${WHY_TEXT[why].cause}, e nenhum lugar curado bate com o ajuste. ${WHY_TEXT[why].when}`
               : 'Nada novo com esse ajuste perto do que foi pedido. Tenta outro.'}
           </p>
-          {res.degraded && results.length > 0 && <p className="mt-1 text-[12px] text-amber-300/90">Só olhei os lugares curados: o Google não respondeu agora.</p>}
+          {why && results.length > 0 && <p className="mt-1 text-[12px] text-amber-300/90">Só olhei os lugares curados. {WHY_TEXT[why].cause}. {WHY_TEXT[why].when}</p>}
           <ul className="mt-3 grid gap-2">
             <AnimatePresence initial={false}>
               {results.map((r) => {

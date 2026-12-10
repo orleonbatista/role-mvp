@@ -69,5 +69,15 @@ for (const d of [A, G]) await c(d, 'POST', '/api/me/delete', {})
   for (const d of [B, V]) await c(d, 'POST', '/api/me/delete', {})
 }
 
+// foto do Google compartilhada: nome com referência longa (como a Places API manda) é aceito; lixo continua recusado
+{
+  const D = `smoke-gph-${Date.now().toString(36)}`
+  tok[D] = (await c(D, 'POST', '/api/session/start')).j?.token
+  const longo = `places/ChIJsmoke${'x'.repeat(12)}/photos/${'A1b2_-'.repeat(130)}`
+  check((await c(D, 'GET', `/api/gphoto?n=${encodeURIComponent(longo)}`)).s === 404, 'foto do Google: nome longo aceito (ainda não guardada)')
+  check((await c(D, 'GET', '/api/gphoto?n=../etc/passwd')).s === 400, 'foto do Google: nome inválido recusado')
+  await c(D, 'POST', '/api/me/delete', {})
+}
+
 console.log(fail ? `FALHOU (${fail})` : 'tudo ok')
 process.exit(fail ? 1 : 0)

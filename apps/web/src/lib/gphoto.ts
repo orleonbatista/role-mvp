@@ -14,6 +14,7 @@ const KEY = import.meta.env.VITE_PLACES_KEY as string | undefined
 const DAILY = 40
 const k = () => `role.gphoto.${new Date().toLocaleDateString('sv-SE')}`
 const used = () => { try { return Number(localStorage.getItem(k()) ?? 0) } catch { return DAILY } }
+const bump = (n: number) => { try { localStorage.setItem(k(), String(Math.max(0, used() + n))) } catch { /* sem storage: used() já trava */ } }
 
 async function photoUrl(name: string, w: number): Promise<string | null> {
   const ck = `ph|${name}|${w}`
@@ -24,9 +25,11 @@ async function photoUrl(name: string, w: number): Promise<string | null> {
   const shared = await gphotoLookup(name)
   if (shared && base) { const u = base + shared; void cset(ck, u); return u }
   if (!KEY || used() >= DAILY) return null
+  // conta antes de esperar a rede: com vários cards abrindo juntos, todos liam "abaixo do limite" ao mesmo tempo e o
+  // limite de 40 por dia podia passar
+  bump(1)
   try {
-    if (!(await reserve('photo'))) return null
-    localStorage.setItem(k(), String(used() + 1))
+    if (!(await reserve('photo'))) { bump(-1); return null }
     track('google_call', { sku: 'photo' })
     const r = await fetch(`https://places.googleapis.com/v1/${name}/media?maxWidthPx=${w}&skipHttpRedirect=true&key=${KEY}`, { signal: AbortSignal.timeout(8000) })
     const uri = r.ok ? ((await r.json()) as { photoUri?: string }).photoUri ?? null : null

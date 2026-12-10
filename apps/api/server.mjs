@@ -159,19 +159,19 @@ const server = http.createServer(async (req, res) => {
     // temporário da foto: o servidor baixa de googleusercontent.com, sem chave)
     if (path === '/api/gphoto') {
       const n = req.method === 'GET' ? new URL(req.url, 'http://x').searchParams.get('n') : body?.name
-      if (!gphotoName(n)) return send(res, 400, { error: 'name' }, origin)
+      if (!gphotoName(n)) { console.warn(`gphoto: nome recusado (${String(n ?? '').length} caracteres)`); return send(res, 400, { error: 'name' }, origin) }
       if (req.method === 'GET') { const url = gphotoGet(n); return url ? send(res, 200, { url }, origin) : send(res, 404, { error: 'miss' }, origin) }
       if (write) {
         const have = gphotoGet(n)
         if (have) return send(res, 200, { url: have }, origin)
         let u
         try { u = new URL(String(body?.uri ?? '')) } catch { return send(res, 400, { error: 'uri' }, origin) }
-        if (u.protocol !== 'https:' || !/(^|\.)googleusercontent\.com$/.test(u.hostname)) return send(res, 400, { error: 'uri' }, origin)
+        if (u.protocol !== 'https:' || !/(^|\.)googleusercontent\.com$/.test(u.hostname)) { console.warn(`gphoto: endereço recusado (${u.hostname})`); return send(res, 400, { error: 'uri' }, origin) }
         try {
           const r = await fetch(u, { signal: AbortSignal.timeout(8000), redirect: 'follow' })
           const type = r.headers.get('content-type') ?? ''
           const buf = Buffer.from(await r.arrayBuffer())
-          if (!r.ok || !/^image\//.test(type) || buf.length < 1000 || buf.length > 3_000_000) return send(res, 422, { error: 'image' }, origin)
+          if (!r.ok || !/^image\//.test(type) || buf.length < 1000 || buf.length > 3_000_000) { console.warn(`gphoto: imagem recusada (${r.status} ${type} ${buf.length} bytes)`); return send(res, 422, { error: 'image' }, origin) }
           return send(res, 200, { url: gphotoPut(n, buf) }, origin)
         } catch (e) { console.warn('gphoto:', e.message); return send(res, 422, { error: 'fetch' }, origin) }
       }
