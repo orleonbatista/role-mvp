@@ -1,8 +1,9 @@
 import { BeerLoader, CelebrateHost } from '../ui/Celebrate'
 import { ConfirmHost } from '../ui/Confirm'
-import { AnimatePresence, LayoutGroup, MotionConfig } from 'motion/react'
+import { AnimatePresence, LayoutGroup, MotionConfig, motion } from 'motion/react'
+import { navState, type NavDir } from '../ui/motion'
 import { PullToRefresh } from './PullToRefresh'
-import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
+import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 
 /* App instalado na tela de início fica aberto por dias com a versão antiga na memória; depois de um deploy,
    as partes carregadas sob demanda (Perfil, Turmas…) mudam de nome e a importação falha — antes isso deixava
@@ -30,7 +31,7 @@ class RouteError extends Component<{ children: ReactNode }, { err: boolean }> {
     )
   }
 }
-import { Navigate, Route, Routes, useLocation } from 'react-router'
+import { Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router'
 import { PhoneFrame } from './PhoneFrame'
 import { TabBar } from './TabBar'
 import { ToastHost } from '../ui/Toast'
@@ -78,26 +79,45 @@ const TestesPage = lazy(() => retryImport(() => import('../features/Testes').the
 
 const TAB_ROUTES = ['/', '/amigos', '/turmas', '/perfil']
 
-/** barra fina no topo a cada troca de tela: deixa claro que o app reagiu, mesmo quando a tela abre rápido */
-function RouteProgress() {
-  const { pathname } = useLocation()
-  const [k, setK] = useState(0)
-  useEffect(() => { setK((x) => x + 1) }, [pathname])
-  if (!k) return null
-  return <div key={k} aria-hidden className="route-progress pointer-events-none fixed inset-x-0 top-0 z-[60] h-[3px]" />
+const isTab = (p: string) => TAB_ROUTES.includes(p)
+/* pares de telas que dividem um elemento (layoutId): a capa do lugar voa do card para o topo da tela do lugar, e o
+   composer da Home vira o pedido. Nesses casos a tela só esmaece, para o elemento voar sozinho sem a tela deslizar junto. */
+const SHARED: [RegExp, RegExp][] = [[/^\/$/, /^\/lugar\//], [/^\/pedido\//, /^\/lugar\//], [/^\/$/, /^\/novo$/]]
+const shares = (a: string, b: string) => SHARED.some(([x, y]) => (x.test(a) && y.test(b)) || (x.test(b) && y.test(a)))
+
+/** direção da troca de tela, como na navegação do iOS: ir em frente empurra a tela nova da direita; voltar (ou ir para
+ *  uma aba) faz o caminho inverso; trocar de aba só esmaece. Calculada durante a renderização e guardada em navState
+ *  para as telas (Page) e as listas lerem antes de montar. */
+function useNavDir(pathname: string): NavDir {
+  const navType = useNavigationType()
+  const seen = useRef(pathname)
+  const dir = useRef<NavDir>('tab')
+  if (seen.current !== pathname) {
+    const from = seen.current
+    dir.current = shares(from, pathname) ? 'fade'
+      : isTab(from) && isTab(pathname) ? 'tab'
+      : navType === 'POP' || isTab(pathname) ? 'pop'
+      : 'push'
+    seen.current = pathname
+  }
+  navState.dir = dir.current
+  return dir.current
 }
 
-function Fallback() {
+/** tela de carregamento. delayed: só aparece se a espera passar de ~0,4 s (tela que abre rápido não pisca a caneca) */
+function Fallback({ delayed = false }: { delayed?: boolean }) {
   return (
-    <div className="absolute inset-0 grid content-start gap-3 bg-bg px-5 pt-safe-lg" role="status" aria-label="Carregando">
+    <motion.div className="absolute inset-0 grid content-start gap-3 bg-bg px-5 pt-safe-lg" role="status" aria-label="Carregando"
+      initial={delayed ? { opacity: 0 } : false} animate={{ opacity: 1 }} transition={{ delay: 0.4, duration: 0.25 }}>
       <div className="mb-2 flex items-center gap-3"><BeerLoader size={30} /><span className="font-serif text-[26px] italic">rolê<span className="text-accent">.</span></span></div>
       <Skeleton className="h-10 w-2/3" /><Skeleton className="h-40" /><Skeleton className="h-40" />
-    </div>
+    </motion.div>
   )
 }
 
 export function App() {
   const location = useLocation()
+  const navDir = useNavDir(location.pathname)
   const { data: profile, isLoading } = useProfile()
   // a abertura mostra a marca por pelo menos ~0,5 s: sem isso a tela de carregamento piscava e parecia não existir
   const [booted, setBooted] = useState(false)
@@ -119,11 +139,10 @@ export function App() {
     <MotionConfig reducedMotion="user">
       <PhoneFrame>
         <ToastHost>
-          <RouteProgress />
           <PullToRefresh />
           <CelebrateHost />
           <LayoutGroup>
-            <AnimatePresence initial={false}>
+            <AnimatePresence initial={false} custom={navDir}>
               {(isLoading || !booted) && !isPublic ? (
                 <Fallback key="boot" />
               ) : needsOnboarding ? (
@@ -137,7 +156,7 @@ export function App() {
                     ['/s/:id', <SuggestPage />], ['/i/:id', <ImportSuggestion />],
                     ['/e/:id', <EventInvite />], ['/divulgar', <DivulgarPage />], ['/c/:id', <ImportSubmission />], ['/p/:handle', <CreatorPage />], ['/indicar', <IndicarPage />], ['/fundador', <FundadorPage />], ['/privacidade', <PrivacidadePage />], ['/regras', <RegrasPage />], ['/turmas', <TurmasPage />], ['/t/:token', <JoinTurmaPage />], ['/a/:token', <AppInvitePage />], ['/l/:id', <BringPage />], ['/k/:id', <PartyPage />], ['/buscar', <QuickSearch />], ['/curados', <CuratedPage />], ['/curadores', <CuratorsPage />], ['/amigos', <SocialPage />], ['/u/:pid', <PersonPage />], ['/lista/:id', <ListPage />], ['/notificacoes', <InboxPage />], ['/ferramentas', <FerramentasPage />], ['/semana', <SemanaPage />], ['/agora', <AgoraPage />], ['/comparar', <CompararPage />], ['/diario', <DiarioPage />],
                   ].map(([path, el]) => (
-                    <Route key={path as string} path={path as string} element={<RouteError><Suspense fallback={<Fallback />}>{el}</Suspense></RouteError>} />
+                    <Route key={path as string} path={path as string} element={<RouteError><Suspense fallback={<Fallback delayed />}>{el}</Suspense></RouteError>} />
                   ))}
                   <Route path="*" element={<Navigate to="/" replace />} />
                 </Routes>

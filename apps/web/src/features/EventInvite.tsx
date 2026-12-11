@@ -5,7 +5,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { CalendarDays, MapPin, Megaphone, Users, Vote } from 'lucide-react'
 import { Button, Cover, EmptyState, Page, Skeleton } from '../ui/primitives'
 import { placeIcon } from '../ui/placeIcon'
-import { ease, item, list } from '../ui/motion'
+import { ease, item, list, listInitial } from '../ui/motion'
 import { groupFromEvent, usePlace, useProfile } from '../lib/api'
 import { placeById } from '../data/seeds/places'
 import { isPast } from '../data/extraEvents'
@@ -63,7 +63,7 @@ export function EventInvite() {
           className="mt-3 font-serif text-[52px] leading-[0.9] tracking-tight">{place.name}</motion.h1>
         <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.3 }} className="mt-3 text-[15px] text-ink/80">{place.tagline}</motion.p>
 
-        <motion.div variants={list} initial="initial" animate="animate" className="mt-5 grid grid-cols-3 gap-2">
+        <motion.div variants={list} initial={listInitial()} animate="animate" className="mt-5 grid grid-cols-3 gap-2">
           {[
             { k: 'quando', v: place.when?.split(', ')[1] ?? '—', sub: place.when?.split(', ')[0] ?? '', icon: <CalendarDays size={13} /> },
             { k: 'onde', v: place.hood, sub: 'São Paulo', icon: <MapPin size={13} /> },
