@@ -4,7 +4,7 @@ import { Link } from 'react-router'
 import { Check, Copy, MapPinPlus, Send, Sparkles } from 'lucide-react'
 import { Button, Page, SectionTitle, TopBar, cx } from '../ui/primitives'
 import { useToast } from '../ui/Toast'
-import { ease, item, list } from '../ui/motion'
+import { ease, item, list, listInitial } from '../ui/motion'
 import { useProfile } from '../lib/api'
 import { HOODS, NICHES, nicheLabel } from '../lib/labels'
 import { isCommunity, places } from '../data/seeds/places'
@@ -79,7 +79,7 @@ export function FundadorPage() {
 
       <section className="mt-9">
         <SectionTitle aside={<span className="text-xs text-faint">toque pra curar</span>}>O que falta curar</SectionTitle>
-        <motion.div variants={list} initial="initial" animate="animate" className="grid gap-2 px-5">
+        <motion.div variants={list} initial={listInitial()} animate="animate" className="grid gap-2 px-5">
           {stats.gaps.map((g) => (
             <motion.div key={`${g.niche}-${g.hood}`} variants={item}>
               <Link to={`/indicar?n=${g.niche}&h=${encodeURIComponent(g.hood)}`} onClick={() => track('fundador_gap', { niche: g.niche, hood: g.hood })}

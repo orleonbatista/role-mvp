@@ -21,7 +21,7 @@ import { fitLabel, occasionLabel as occLabel } from '../lib/labels'
 import { openStatus } from '../lib/hours'
 import { Sheet } from '../ui/Sheet'
 import { useToast } from '../ui/Toast'
-import { ease, spring } from '../ui/motion'
+import { ease, softSpring, spring } from '../ui/motion'
 import { useDeleteRequest, useHelpful, useProfile, useRequest } from '../lib/api'
 import { KIND_LABEL, nicheLabel, occasionLabel, priceLabel } from '../lib/labels'
 import type { RequestDetail } from '../lib/types'
@@ -123,7 +123,7 @@ export function Results() {
             <AnimatePresence>
               {introDone
                 ? data.recommendations.map((r, i) => (
-                    <motion.div key={r.place.id} initial={{ opacity: 0, y: 24, filter: 'blur(10px)' }} animate={{ opacity: 1, y: 0, filter: 'blur(0px)', transitionEnd: { filter: 'none' } }} transition={{ delay: i * 0.12, duration: 0.7, ease }}>
+                    <motion.div key={r.place.id} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ ...softSpring, delay: i * 0.07 }}>
                       <RecCard rank={i + 1} detail={data} placeId={r.place.id} />
                     </motion.div>
                   ))
@@ -264,9 +264,9 @@ function Community({ data }: { data: RequestDetail }) {
             <motion.article
               key={a.id}
               layout
-              initial={{ opacity: 0, y: 20, scale: 0.97, filter: 'blur(8px)' }}
-              animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)', transitionEnd: { filter: 'none' } }}
-              transition={{ duration: 0.6, ease }}
+              initial={{ opacity: 0, y: 14, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={softSpring}
               className="rounded-[24px] border border-line bg-surface/70 p-4"
             >
               <div className="flex items-center gap-2.5">

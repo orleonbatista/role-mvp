@@ -4,7 +4,7 @@ import { Link, useParams } from 'react-router'
 import { CalendarDays, Megaphone } from 'lucide-react'
 import { Avatar, Button, Cover, Page, Skeleton } from '../ui/primitives'
 import { placeIcon } from '../ui/placeIcon'
-import { ease, item, list } from '../ui/motion'
+import { ease, item, list, listInitial } from '../ui/motion'
 import { useEvents } from '../lib/api'
 import { priceLabel } from '../lib/labels'
 import { track } from '../lib/track'
@@ -47,12 +47,12 @@ export function CreatorPage() {
       <div className="mt-8 px-5">
         {events.isLoading && <div className="grid gap-2"><Skeleton className="h-24" /><Skeleton className="h-24" /></div>}
         {mine.length > 0 && (
-          <motion.div variants={list} initial="initial" animate="animate" className="grid gap-2.5">{mine.map((e, i) => <Row key={e.id} e={e} i={i} />)}</motion.div>
+          <motion.div variants={list} initial={listInitial()} animate="animate" className="grid gap-2.5">{mine.map((e, i) => <Row key={e.id} e={e} i={i} />)}</motion.div>
         )}
         {events.data && !mine.length && (
           <>
             <p className="rounded-[18px] border border-dashed border-line px-4 py-4 text-center text-[13px] text-mute">{at} não tem evento no ar agora. Enquanto isso, essa semana tem:</p>
-            <motion.div variants={list} initial="initial" animate="animate" className="mt-3 grid gap-2.5">{others.map((e, i) => <Row key={e.id} e={e} i={i + 1} />)}</motion.div>
+            <motion.div variants={list} initial={listInitial()} animate="animate" className="mt-3 grid gap-2.5">{others.map((e, i) => <Row key={e.id} e={e} i={i + 1} />)}</motion.div>
           </>
         )}
         <div className="mt-8 grid gap-2 pb-8">

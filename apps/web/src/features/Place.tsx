@@ -33,7 +33,7 @@ import { useSync } from '../lib/api'
 import { track } from '../lib/track'
 import { useProfile } from '../lib/api'
 import type { Place } from '../lib/types'
-import { ease, item, list } from '../ui/motion'
+import { ease, item, list, listInitial } from '../ui/motion'
 import { usePlace } from '../lib/api'
 import { placeById } from '../data/seeds/places'
 import { mapsUrlOf } from '../lib/places'
@@ -134,7 +134,7 @@ export function PlacePage() {
             {place.privateSpace && <span className="rounded-full bg-white/[0.06] px-2.5 py-1 text-mute">espaço reservável</span>}
           </motion.div>
 
-          <motion.div variants={list} initial="initial" animate="animate" className="mt-6 grid grid-cols-3 gap-2">
+          <motion.div variants={list} initial={listInitial()} animate="animate" className="mt-6 grid grid-cols-3 gap-2">
             {[
               cr && cr.count > 0 && cr.score !== null
                 ? { k: 'nota', v: cr.score.toFixed(1), icon: <Star size={13} className="fill-accent text-accent" />, sub: `${cr.count} da comunidade` }

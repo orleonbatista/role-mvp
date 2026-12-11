@@ -14,7 +14,7 @@ import { healViewport, screenMetrics } from '../lib/screen'
 import { Smartphone } from 'lucide-react'
 import { useToast } from '../ui/Toast'
 import { AnimatedNumber, Avatar, Button, Cover, Page, SectionTitle, Skeleton, Tag } from '../ui/primitives'
-import { ease, item, list } from '../ui/motion'
+import { ease, item, list, listInitial } from '../ui/motion'
 import { useDiary, useProfile, useSaveProfile, useSync } from '../lib/api'
 import { placeIcon } from '../ui/placeIcon'
 import { NICHES, VERDICT_LABEL, nicheLabel, timeAgo, vibeLabel } from '../lib/labels'
@@ -108,7 +108,7 @@ export function ProfilePage() {
 
       <section className="mt-8">
         <SectionTitle aside={<span className="text-xs text-faint">sobe quando você avalia</span>}>Curadoria</SectionTitle>
-        <motion.div variants={list} initial="initial" animate="animate" className="grid gap-3 px-5">
+        <motion.div variants={list} initial={listInitial()} animate="animate" className="grid gap-3 px-5">
           {!scores.length && <p className="text-[13px] text-faint">Avalie um rolê que você foi e sua curadoria começa a aparecer aqui.</p>}
           {scores.slice(0, 4).map((s) => (
             <motion.div key={s.id} variants={item}>

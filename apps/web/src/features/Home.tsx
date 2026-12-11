@@ -6,7 +6,7 @@ import { ArrowUpRight, CalendarDays, MessageCircle, Sparkles, Users, Wrench } fr
 import { InvitesList } from './Invites'
 import { InboxBell } from './Inbox'
 import { Avatar, Cover, Page, SectionTitle, Skeleton, Tag } from '../ui/primitives'
-import { ease, item, list } from '../ui/motion'
+import { ease, item, list, listInitial, navState, softSpring } from '../ui/motion'
 import { useEvents, useFeed, useForYou, useProfile } from '../lib/api'
 import { KIND_LABEL, fitLabel, OCCASIONS, occasionLabel, priceLabel, timeAgo } from '../lib/labels'
 import { distanceKm, fmtKm, kmTo, openStatus } from '../lib/hours'
@@ -109,8 +109,8 @@ export function Home() {
           {forYou.data?.map((r, i) => (
             <motion.div
               key={r.place.id}
-              initial={{ opacity: 0, y: 20, filter: 'blur(8px)' }}
-              animate={{ opacity: 1, y: 0, filter: 'blur(0px)', transitionEnd: { filter: 'none' }, transition: { delay: i * 0.06, duration: 0.6, ease } }}
+              initial={navState.dir === 'pop' ? false : { opacity: 0, x: 24 }}
+              animate={{ opacity: 1, x: 0, transition: { ...softSpring, delay: i * 0.05 } }}
               className="snap-start"
             >
               <Link to={`/lugar/${r.place.id}`} className="group block w-[220px] shrink-0">
@@ -137,7 +137,7 @@ export function Home() {
 
       <section className="mt-9">
         <SectionTitle aside={<Link to="/divulgar" className="hit text-xs text-faint transition-colors hover:text-accent">+ divulgar evento</Link>}>Essa semana</SectionTitle>
-        <motion.div variants={list} initial="initial" animate="animate" className="grid gap-2 px-5">
+        <motion.div variants={list} initial={listInitial()} animate="animate" className="grid gap-2 px-5">
           {events.data?.length === 0 && (
             <p className="rounded-[20px] border border-dashed border-line px-4 py-4 text-center text-[13px] text-faint">
               Nenhum evento divulgado ainda. É artista, produtor ou casa? <Link to="/divulgar" className="text-accent">Divulgue o seu</Link>.
@@ -166,7 +166,7 @@ export function Home() {
       <section className="mt-9">
         <div className="mb-5"><TurmasStrip /></div>
         <SectionTitle aside={me?.demoMode ? <span className="text-xs text-faint">demo</span> : undefined}>{me?.demoMode ? "A comunidade pede" : "Seus pedidos"}</SectionTitle>
-        <motion.div variants={list} initial="initial" animate="animate" className="grid gap-3 px-5">
+        <motion.div variants={list} initial={listInitial()} animate="animate" className="grid gap-3 px-5">
           {feed.isLoading && [0, 1, 2].map((i) => <Skeleton key={i} className="h-28" />)}
           {feed.data?.length === 0 && <p className="rounded-[20px] border border-dashed border-line px-4 py-4 text-center text-[13px] text-faint">Seus pedidos e as votações que você abrir aparecem aqui.</p>}
           {(allReqs ? reqGroups : reqGroups.slice(0, 4)).map(({ item: { request, author, answers, votes, topPlace }, n: reps }) => (

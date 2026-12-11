@@ -1,35 +1,67 @@
 import type { Transition, Variants } from 'motion/react'
 
+/* Sistema de movimento do rolê., no jeito do iOS:
+   - molas definidas por duração visual + quique (o mesmo modelo do SwiftUI: .smooth, .snappy, .bouncy). Diferente de uma
+     duração fixa, uma mola assim herda a velocidade do dedo ou da animação que ela interrompe, então nada "trava" no meio;
+   - movimento breve e com propósito, sem desfoque animado em listas (pesa no iPhone e chama atenção demais);
+   - quem pediu menos movimento no celular vê só opacidade: o MotionConfig do App cuida disso. */
+
 export const ease = [0.22, 1, 0.36, 1] as const
 
-export const spring: Transition = { type: 'spring', stiffness: 420, damping: 36, mass: 0.9 }
-export const softSpring: Transition = { type: 'spring', stiffness: 260, damping: 30 }
-/** usado nos elementos compartilhados entre telas (capa do lugar, composer) */
-export const sharedSpring: Transition = { type: 'spring', stiffness: 300, damping: 34, mass: 1 }
+/** resposta rápida e firme, quase sem quique: toques, botões, chips, indicadores */
+export const spring: Transition = { type: 'spring', visualDuration: 0.3, bounce: 0.15 }
+/** suave, sem quique: elementos que entram e saem de cena */
+export const softSpring: Transition = { type: 'spring', visualDuration: 0.45, bounce: 0 }
+/** elementos compartilhados entre telas (capa do lugar, composer) */
+export const sharedSpring: Transition = { type: 'spring', visualDuration: 0.5, bounce: 0.1 }
+/** com quique visível: comemorações e conquistas */
+export const bouncy: Transition = { type: 'spring', visualDuration: 0.5, bounce: 0.35 }
+/** troca de tela, como o push/pop da navegação do iOS */
+export const navSpring: Transition = { type: 'spring', visualDuration: 0.42, bounce: 0 }
 
-/* transitionEnd tira o filtro no fim: no Safari do iPhone, um 'blur(0px)' que fica aplicado na tela deixa borrado o que
-   tem desfoque de fundo dentro dela (o topo das telas saía embaçado) */
+/* ---------- direção da navegação ----------
+   push: a tela nova entra pela direita e a anterior recua um pouco por baixo;
+   pop: o contrário (voltar, ou ir para uma aba);
+   tab: troca entre abas, sem deslizar (como na barra de abas do iOS);
+   fade: telas que dividem um elemento (capa, composer), para o elemento voar sozinho sem a tela deslizar junto.
+   O App calcula a direção a cada troca de rota e guarda aqui antes de renderizar as telas. */
+export type NavDir = 'push' | 'pop' | 'tab' | 'fade'
+export const navState: { dir: NavDir } = { dir: 'tab' }
+
+const BEHIND = '-28%'
 export const page: Variants = {
-  // sem desfoque na tela inteira: no Safari do iPhone o filtro deixava o topo das telas embaçado
-  initial: { opacity: 0, y: 18 },
-  animate: { opacity: 1, y: 0, transition: { duration: 0.5, ease } },
-  exit: { opacity: 0, y: -10, transition: { duration: 0.25, ease } },
+  initial: (d: NavDir = 'tab') =>
+    d === 'push' ? { x: '100%', opacity: 1, zIndex: 2 }
+    : d === 'pop' ? { x: BEHIND, opacity: 0.7, zIndex: 1 }
+    : d === 'fade' ? { opacity: 0, y: 12, zIndex: 2 }
+    : { opacity: 0, zIndex: 2 },
+  animate: (d: NavDir = 'tab') => ({
+    x: 0, y: 0, opacity: 1,
+    transition: d === 'tab' ? { duration: 0.2, ease } : d === 'fade' ? softSpring : navSpring,
+  }),
+  exit: (d: NavDir = 'tab') =>
+    d === 'push' ? { x: BEHIND, opacity: 0.7, zIndex: 1, transition: navSpring }
+    : d === 'pop' ? { x: '100%', zIndex: 2, transition: navSpring }
+    : { opacity: 0, zIndex: 1, transition: { duration: 0.18, ease } },
 }
+
+/** listas em cascata só quando a tela abre indo em frente; ao voltar, a lista já aparece pronta (como no iOS) */
+export const listInitial = () => (navState.dir === 'pop' ? false : 'initial')
 
 export const list: Variants = {
   initial: {},
-  animate: { transition: { staggerChildren: 0.06, delayChildren: 0.1 } },
+  animate: { transition: { staggerChildren: 0.04, delayChildren: 0.06 } },
 }
 
 export const item: Variants = {
-  initial: { opacity: 0, y: 16, filter: 'blur(6px)' },
-  animate: { opacity: 1, y: 0, filter: 'blur(0px)', transitionEnd: { filter: 'none' }, transition: { duration: 0.6, ease } },
+  initial: { opacity: 0, y: 10 },
+  animate: { opacity: 1, y: 0, transition: softSpring },
 }
 
 export const pop: Variants = {
-  initial: { opacity: 0, scale: 0.85, filter: 'blur(4px)' },
-  animate: { opacity: 1, scale: 1, filter: 'blur(0px)', transitionEnd: { filter: 'none' }, transition: spring },
-  exit: { opacity: 0, scale: 0.85, filter: 'blur(4px)', transition: { duration: 0.18 } },
+  initial: { opacity: 0, scale: 0.85 },
+  animate: { opacity: 1, scale: 1, transition: spring },
+  exit: { opacity: 0, scale: 0.85, transition: { duration: 0.15 } },
 }
 
 export const press = { whileTap: { scale: 0.97 }, transition: spring }

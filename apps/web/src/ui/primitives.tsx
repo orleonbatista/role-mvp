@@ -1,11 +1,11 @@
 import { canGoBack } from '../lib/nav'
-import { AnimatePresence, animate, motion, useMotionValue, useTransform, type HTMLMotionProps } from 'motion/react'
+import { AnimatePresence, motion, type HTMLMotionProps } from 'motion/react'
 import { useEffect, useState, type ReactNode, type Ref } from 'react'
 import { createPortal } from 'react-dom'
 import type { LucideIcon } from 'lucide-react'
 import { ChevronLeft, SearchX } from 'lucide-react'
 import { useNavigate } from 'react-router'
-import { page, spring } from './motion'
+import { navState, page, spring } from './motion'
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
 
@@ -21,17 +21,18 @@ export function Page({ children, className, tabbed, footer, chrome, scrollRef }:
     return (
       <motion.main
         variants={page}
+        custom={navState.dir}
         initial="initial"
         animate="animate"
         exit="exit"
-        className={cx('absolute inset-0 overflow-y-auto overflow-x-hidden no-scrollbar bg-bg', tabbed ? 'pb-28' : 'pb-10', className)}
+        className={cx('app-screen absolute inset-0 overflow-y-auto overflow-x-hidden no-scrollbar bg-bg', tabbed ? 'pb-28' : 'pb-10', className)}
       >
         {children}
       </motion.main>
     )
   }
   return (
-    <motion.main variants={page} initial="initial" animate="animate" exit="exit" className="absolute inset-0 flex flex-col overflow-hidden bg-bg">
+    <motion.main variants={page} custom={navState.dir} initial="initial" animate="animate" exit="exit" className="app-screen absolute inset-0 flex flex-col overflow-hidden bg-bg">
       <div ref={scrollRef} className={cx('no-scrollbar relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden', tabbed && !footer ? 'pb-28' : 'pb-8', className)}>
         {children}
       </div>
@@ -168,14 +169,39 @@ export function Cover({ hue, label, icon: Icon, iconSize = 56, className, layout
   )
 }
 
+/** Número que rola dígito a dígito com mola, como os números do iOS (placar, contadores).
+ *  Cada dígito é uma coluna de 0 a 9 que desliza até o valor; o dígito invisível por baixo dá a largura e a linha de base
+ *  certas em qualquer fonte. Recorte com clip-path (e não overflow) para não mexer no alinhamento com o texto ao lado. */
 export function AnimatedNumber({ value, className, decimals = 0 }: { value: number; className?: string; decimals?: number }) {
-  const mv = useMotionValue(value)
-  const text = useTransform(mv, (v) => v.toFixed(decimals))
-  useEffect(() => {
-    const c = animate(mv, value, { duration: 0.8, ease: [0.22, 1, 0.36, 1] })
-    return () => c.stop()
-  }, [value, mv])
-  return <motion.span className={className}>{text}</motion.span>
+  const text = value.toFixed(decimals)
+  const chars = text.split('')
+  return (
+    <span className={className}>
+      <span className="sr-only">{text}</span>
+      <span aria-hidden className="inline-flex">
+        {chars.map((ch, i) => {
+          const k = chars.length - i // chave pela casa decimal (unidade, dezena…): a coluna certa rola quando o número cresce
+          return /\d/.test(ch) ? <RollingDigit key={k} d={Number(ch)} /> : <span key={`s${k}`}>{ch}</span>
+        })}
+      </span>
+    </span>
+  )
+}
+
+function RollingDigit({ d }: { d: number }) {
+  return (
+    <span className="relative inline-block" style={{ clipPath: 'inset(0)' }}>
+      <span className="invisible">{d}</span>
+      <motion.span
+        className="absolute inset-x-0 top-0 flex flex-col items-center"
+        initial={false}
+        animate={{ y: `${-d * 10}%` }}
+        transition={{ type: 'spring', visualDuration: 0.45, bounce: 0.2 }}
+      >
+        {Array.from({ length: 10 }, (_, n) => <span key={n}>{n}</span>)}
+      </motion.span>
+    </span>
+  )
 }
 
 /** Texto que "chega" palavra a palavra, como streaming de IA. */
