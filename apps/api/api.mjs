@@ -955,18 +955,38 @@ function handlePeople(method, path, body, device, now) {
 export const GOOGLE_FREE = { text_pro: 5000, text_ent_atm: 1000, details_ent_atm: 1000, photo: 1000, static: 10000 }
 const GOOGLE_CAP = Object.fromEntries(Object.entries(GOOGLE_FREE).map(([k, v]) => [k, Math.floor(v * 0.9)]))
 const monthKey = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 7) // mês do Brasil (UTC-3)
+/* Teto diário: o console do Google Cloud (projeto role-mvp, Places API (New) > Cotas) corta por método e por dia,
+   bem abaixo do mês. Em 5 e 6/12/2026 o app passou de 300 SearchText e 60 GetPhotoMedia no dia e o Google respondeu
+   429 com folga no teto do mês. Os dois SKUs de busca saem da mesma cota (SearchText). Se mudar a cota no console,
+   mude aqui. 95% da cota, pra contagem que escapa. O dia do Google vira à meia-noite do Pacífico. */
+export const GOOGLE_DAILY = { searchText: 300, getPlace: 60, getPhoto: 60 }
+const GOOGLE_METHOD = { text_pro: 'searchText', text_ent_atm: 'searchText', details_ent_atm: 'getPlace', photo: 'getPhoto' }
+const GOOGLE_DAY_CAP = Object.fromEntries(Object.entries(GOOGLE_DAILY).map(([k, v]) => [k, Math.floor(v * 0.95)]))
+const dayFmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' })
+const dayKey = () => `d:${dayFmt.format(new Date())}` // mesma tabela: "month" guarda o dia com prefixo, sku guarda o método
+const addUsage = (key, sku, n, cap) => db.prepare(`INSERT INTO google_usage (month, sku, n) VALUES (?, ?, ?)
+    ON CONFLICT (month, sku) DO UPDATE SET n = google_usage.n + excluded.n WHERE google_usage.n + excluded.n <= ? RETURNING n`).get(key, sku, n, cap)
 export function googleReserve(sku, n = 1) {
   const cap = GOOGLE_CAP[sku]
   if (!cap) return null
   // atômico: só soma se couber no teto; sem linha de volta = estourou
-  const r = db.prepare(`INSERT INTO google_usage (month, sku, n) VALUES (?, ?, ?)
-    ON CONFLICT (month, sku) DO UPDATE SET n = google_usage.n + excluded.n WHERE google_usage.n + excluded.n <= ? RETURNING n`).get(monthKey(), sku, n, cap)
-  return r ? { ok: true, used: Number(r.n), cap } : { ok: false, used: cap, cap }
+  const r = addUsage(monthKey(), sku, n, cap)
+  if (!r) return { ok: false, used: cap, cap, scope: 'mes' }
+  const method = GOOGLE_METHOD[sku]
+  if (method && !addUsage(dayKey(), method, n, GOOGLE_DAY_CAP[method])) {
+    // estourou o dia: devolve o que somou no mês
+    db.prepare('UPDATE google_usage SET n = n - ? WHERE month = ? AND sku = ?').run(n, monthKey(), sku)
+    return { ok: false, used: Number(r.n) - n, cap, scope: 'dia' }
+  }
+  return { ok: true, used: Number(r.n), cap }
 }
 export function googleUsage() {
   const m = monthKey()
   const used = Object.fromEntries(db.prepare('SELECT sku, n FROM google_usage WHERE month = ?').all(m).map((r) => [r.sku, Number(r.n)]))
-  return { month: m, skus: Object.fromEntries(Object.entries(GOOGLE_CAP).map(([k, cap]) => [k, { used: used[k] ?? 0, cap, free: GOOGLE_FREE[k] }])) }
+  const d = dayKey()
+  const today = Object.fromEntries(db.prepare('SELECT sku, n FROM google_usage WHERE month = ?').all(d).map((r) => [r.sku, Number(r.n)]))
+  return { month: m, skus: Object.fromEntries(Object.entries(GOOGLE_CAP).map(([k, cap]) => [k, { used: used[k] ?? 0, cap, free: GOOGLE_FREE[k] }])),
+    day: d.slice(2), daily: Object.fromEntries(Object.entries(GOOGLE_DAY_CAP).map(([k, cap]) => [k, { used: today[k] ?? 0, cap, quota: GOOGLE_DAILY[k] }])) }
 }
 
 /** some com o conteúdo denunciado (até a curadoria decidir) */
