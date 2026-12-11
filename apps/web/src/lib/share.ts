@@ -119,10 +119,13 @@ function toPages(link: string) {
   return m ? `${location.origin}${import.meta.env.BASE_URL}v/?id=${m[1]}${m[2] ? `&${m[2]}` : ''}${m[3] ?? ''}` : link
 }
 
-/** reconstrói o link de votação a partir da URL atual (para montar o link de retorno) */
-export function currentVoteLink() {
-  const d = location.hash.match(/[#&](d|j|p)=([A-Za-z0-9_-]+)/)
-  const id = location.pathname.split('/').filter(Boolean).pop() ?? ''
+/** reconstrói o link de votação (para compartilhar ou montar o link de retorno). Quem está na votação passa o id e o
+ *  hash da própria rota: a URL do navegador pode já ser a da ficha do lugar (/lugar/ID) enquanto a votação ainda está
+ *  na tela (transição), e aí o link saía com o id do lugar em vez do r-… do pedido. */
+export function currentVoteLink(at?: { id?: string; hash?: string }) {
+  const hash = at?.hash ?? location.hash
+  const d = hash.match(/[#&](d|j|p)=([A-Za-z0-9_-]+)/)
+  const id = at?.id || (location.pathname.split('/').filter(Boolean).pop() ?? '')
   return `${location.origin}${import.meta.env.BASE_URL}v/?id=${encodeURIComponent(id)}${d ? `#${d[1]}=${d[2]}` : ''}`
 }
 
