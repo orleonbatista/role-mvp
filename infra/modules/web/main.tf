@@ -28,7 +28,28 @@ data "aws_cloudfront_cache_policy" "optimized" {
 }
 
 # cabeçalhos de segurança no site (HSTS 2 anos, nosniff, referrer, quadro só na mesma origem, permissões mínimas).
-# Sem CSP por enquanto: Google Places/Maps, login Google, TikTok e Spotify em iframe exigiriam uma lista grande.
+# CSP em modo relatório (Content-Security-Policy-Report-Only): o navegador não bloqueia nada, só escreve no console o que
+# a política barraria. A auditoria e o E2E já coletam erros de console, então a lista de origens se ajusta com o que
+# aparecer lá; quando ficar limpa por algumas rodadas, troca para Content-Security-Policy (bloqueando).
+locals {
+  csp = join("; ", [
+    "default-src 'self'",
+    "script-src 'self' https://accounts.google.com https://apis.google.com https://maps.googleapis.com",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com",
+    "img-src 'self' data: blob: https:",
+    "font-src 'self' data: https://fonts.gstatic.com",
+    "connect-src 'self' https://places.googleapis.com https://maps.googleapis.com https://accounts.google.com https://oauth2.googleapis.com https://api.open-meteo.com",
+    "frame-src https://accounts.google.com https://www.google.com https://www.tiktok.com https://open.spotify.com",
+    "worker-src 'self' blob:",
+    "manifest-src 'self'",
+    "media-src 'self' blob: https:",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'self'",
+  ])
+}
+
 resource "aws_cloudfront_response_headers_policy" "security" {
   name = "${local.name}-security"
   security_headers_config {
@@ -51,6 +72,11 @@ resource "aws_cloudfront_response_headers_policy" "security" {
     items {
       header   = "Permissions-Policy"
       value    = "geolocation=(self), camera=(self), microphone=(), payment=(), usb=()"
+      override = true
+    }
+    items {
+      header   = "Content-Security-Policy-Report-Only"
+      value    = local.csp
       override = true
     }
   }
