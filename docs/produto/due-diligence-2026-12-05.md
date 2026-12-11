@@ -50,7 +50,7 @@ Resultados ficaram ~1 s mais lentos: a extração agora devolve o local (com cid
 |---|---|---|
 | Concorrência da Lambda: 10 execuções simultâneas na conta | Pico de uso (ex.: link num grupo grande) pode enfileirar; o app agora suaviza, mas não resolve | Aumento de cota (case 179638877900623) |
 | Limite por aparelho (400 leituras/min) por contêiner da Lambda | Navegação muito rápida (só vista na auditoria sintética) toma 429 por alguns segundos | Nada; ajustar se aparecer em uso real |
-| Sem CSP | Google Maps/Places, login Google, TikTok e Spotify em iframe exigem uma lista grande de origens; um erro ali quebra o app | Implementar em modo report-only primeiro |
+| Sem CSP | Google Maps/Places, login Google, TikTok e Spotify em iframe exigem uma lista grande de origens; um erro ali quebra o app | Implementar em modo report-only primeiro (11/12: `Content-Security-Policy-Report-Only` no CloudFront; falta ler o console da auditoria e trocar para bloqueio) |
 | Uma conta e um ambiente (teste) | Não há produção separada; os dados do Google em teste não seguem a regra de produção | Decisão de lançamento |
 | iOS: link do WhatsApp sempre abre no Safari | O iOS não deixa app instalado pela web capturar link | App nativo |
 

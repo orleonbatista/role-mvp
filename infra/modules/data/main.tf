@@ -26,9 +26,12 @@ resource "aws_db_parameter_group" "this" {
   name   = "${local.name}-pg${var.pg_major}"
   family = "postgres${var.pg_major}"
 
+  # o RDS devolve este parâmetro como pending-reboot (valor 1 já é o padrão do PG16, origem "system"); com o padrão
+  # do Terraform (immediate) todo plan mostrava a mesma troca e nunca convergia
   parameter {
-    name  = "rds.force_ssl"
-    value = "1"
+    name         = "rds.force_ssl"
+    value        = "1"
+    apply_method = "pending-reboot"
   }
   parameter {
     name  = "log_min_duration_statement"
