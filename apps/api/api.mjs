@@ -835,6 +835,9 @@ export function avatarFile(pid) {
   return blob.file(`avatars/${pid}.jpg`)
 }
 const handleOf = (d) => { const h = db.prepare('SELECT handle FROM users WHERE device = ?').get(d)?.handle; return h ? `@${h}` : null }
+// conta de teste automático (E2E, auditoria, sondas): nome "E2E …" ou "[E2E] …", ou @ que começa com e2e. Não entra
+// em listas públicas (ranking, curadores); antes só o nome "E2E…" era filtrado e sobravam @e2elocal, @e2eprobe etc.
+const isTestAccount = (name, handle) => /^\[?e2e/i.test(String(name ?? '').trim()) || /^@?e2e/i.test(String(handle ?? ''))
 const slugHandle = (h) => String(h ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/^@/, '').replace(/[^a-z0-9_.]/g, '').slice(0, 20)
 // nome normalizado indexado pra busca de pessoas (NF30)
 for (const u of db.prepare('SELECT device, data FROM users WHERE name_norm IS NULL').all()) db.prepare('UPDATE users SET name_norm = ? WHERE device = ?').run(normTxt(parse(u.data)?.name ?? ''), u.device)
@@ -1756,7 +1759,7 @@ export function handleApi(method, path, req, body) {
   if (method === 'GET' && path === '/api/curators') {
     const users = db.prepare('SELECT device, data, hood FROM users WHERE consent_at > 0').all()
     const out = users.map((u) => { const p = parse(u.data) ?? {}; return { pid: pseudo(u.device), name: p.name ?? 'Alguém', hue: p.hue ?? 200, hood: u.hood, handle: handleOf(u.device), photo: avatarVersion(u.device), curator: curatorChip(u.device), me: u.device === device } })
-      .filter((x) => x.curator.xp > 0 && !/^E2E/.test(x.name) && !(device && isBlocked(device, deviceOfPseudo(x.pid))))
+      .filter((x) => x.curator.xp > 0 && !isTestAccount(x.name, x.handle) && !(device && isBlocked(device, deviceOfPseudo(x.pid))))
       .sort((a, b) => b.curator.xp - a.curator.xp).slice(0, 30)
     return ok(out)
   }
@@ -1769,7 +1772,7 @@ export function handleApi(method, path, req, body) {
     const out = users.filter((u) => !circle || circle.has(u.device))
       .map((u) => { const p = parse(u.data) ?? {}; return { pid: pseudo(u.device), name: p.name ?? 'Alguém', hue: p.hue ?? 200, hood: u.hood, handle: handleOf(u.device), photo: avatarVersion(u.device), reputation: reputationOf(u.device), curator: curatorChip(u.device), me: u.device === device } })
       // geral: todo mundo com cadastro, mesmo sem pontos (o sort/slice estava dentro deste comentário e não rodava)
-      .filter((x) => !/^E2E/.test(x.name)).sort((a, b) => b.reputation.points - a.reputation.points).slice(0, 100)
+      .filter((x) => !isTestAccount(x.name, x.handle)).sort((a, b) => b.reputation.points - a.reputation.points).slice(0, 100)
     return ok(out)
   }
   // turma pública ou privada (privada: só entra quem recebe o link de uma votação; pública: aparece no perfil dos membros e qualquer um entra)

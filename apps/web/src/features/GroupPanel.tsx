@@ -131,7 +131,7 @@ export function Messages({ d, voter }: { d: RequestDetail; voter: string }) {
 }
 
 /** rolê fechado: como chegar, previsão do tempo e botão pra agenda */
-export function DecidedExtras({ place, time, createdAt, text, size }: { place: Place; time?: string; createdAt: number; text: string; size?: number }) {
+export function DecidedExtras({ place, time, createdAt, text, size, link }: { place: Place; time?: string; createdAt: number; text: string; size?: number; link?: string }) {
   const when = slotDate(time, createdAt)
   const [openIn, setOpenIn] = useState<OpenMode | null>(null)
   const day = when ? when.toISOString().slice(0, 10) : null
@@ -152,7 +152,7 @@ export function DecidedExtras({ place, time, createdAt, text, size }: { place: P
       <button className={chip} onClick={() => { setOpenIn('ir'); track('decided_route', {}) }}><Navigation size={13} />Como ir</button>
       <button className={chip} onClick={() => { setOpenIn('data'); track('decided_calendar', {}) }}><CalendarPlus size={13} />Salvar data</button>
       {wx.data ? <span className={chip}><CloudSun size={13} />{wx.data.t}° · {wx.data.rain}% chuva</span> : <span />}
-      <OpenInSheet open={openIn} onClose={() => setOpenIn(null)} place={place} when={when} note={text} link={currentVoteLink() || undefined} />
+      <OpenInSheet open={openIn} onClose={() => setOpenIn(null)} place={place} when={when} note={text} link={link || currentVoteLink() || undefined} />
       {place.kind !== 'evento' && (!when || when.getTime() > Date.now()) && <div className="col-span-3"><ReserveLink place={place} size={size} time={time} /></div>}
     </div>
   )

@@ -144,26 +144,43 @@ setPersonal(eloBoost)
 async function loadMenus() {
   try { setMenus(await Promise.race([remote.menusIndex(), new Promise<Record<string, string>>((r) => setTimeout(() => r({}), 1500))])) } catch { /* sem índice */ }
 }
-function rankLayered(c: Criteria, profile: Profile | null | undefined, exclude = new Set<string>(), n = 3) {
+/** minFill: quantas opções a lista precisa ter mesmo que o que sobra não encaixe (votação: 2; busca rápida: 0, mostra
+ *  só o que encaixa e a tela diz que não achou). Lugar fora do estilo pedido (pediu café, veio bar), bem acima do
+ *  orçamento (> 1,25×) ou fora da região só completa a lista até esse mínimo, e sempre depois do que encaixa: sem
+ *  Google, a camada curada é pequena e antes ia inteira, com casa a 9 km ou R$ 130 num pedido "até R$ 90". */
+function rankLayered(c: Criteria, profile: Profile | null | undefined, exclude = new Set<string>(), n = 3, minFill = 2) {
   // recuradoria: curadoria vencida (12+ meses sem revisão) perde o peso de "curado" e vai pra camada de reserva;
   // o que um curador marcou como piorou/fechou não é recomendado
   const fresh = (p: Place) => isCurated(p) && curationState(p) !== 'vencida'
   const ok = (p: Place) => !p.curationOff && !exclude.has(p.id)
+  // orçamento só conta pra preço que alguém informou: lugar do Google sem faixa de preço vem com R$ 70/90 estimado
+  const offFit = (r: Ranked) =>
+    (c.niches.length > 0 && !r.place.niches.some((x) => c.niches.includes(x))) ||
+    (!!c.budget && r.place.curation !== 'base' && r.place.price > c.budget * 1.25)
+  const need = Math.min(n, minFill)
+  const fill = (fit: Ranked[], rest: Ranked[]) => (fit.length >= need ? fit : [...fit, ...rest].slice(0, need)).slice(0, n)
   // "só curados": nada do Google, só o que a comunidade aprovou (inclusive curadoria vencida, no fim da fila)
-  if (c.onlyCurated) return rank(places.filter((p) => isCurated(p) && ok(p)), c, profile).filter((r) => r.score > -20).sort((a, b) => b.score - a.score).slice(0, n)
+  if (c.onlyCurated) {
+    const near = rank(places.filter((p) => isCurated(p) && ok(p)), c, profile).filter((r) => r.score > -20).sort((a, b) => b.score - a.score)
+    return fill(near.filter((r) => !offFit(r)), near.filter(offFit))
+  }
   const cur = rank(places.filter((p) => fresh(p) && live(p) && ok(p)), c, profile)
-  const good = cur.filter((r) => r.match >= CURATED_OK)
+  const good = cur.filter((r) => r.match >= CURATED_OK && !offFit(r))
   if (good.length >= n) return good.slice(0, n)
   const base = rank(places.filter((p) => !fresh(p) && ok(p)), c, profile)
-  const all = [...good, ...[...cur.filter((r) => r.match < CURATED_OK), ...base].sort((a, b) => b.score - a.score)]
+  const all = [...good, ...[...cur.filter((r) => !good.includes(r)), ...base].sort((a, b) => b.score - a.score)]
   // fora da região pedida (> 7 km) só completa a lista se não houver o bastante perto, e aí do mais perto pro mais longe
   const near = all.filter((r) => r.score > -20)
+  const fit = near.filter((r) => !offFit(r))
+  const off = near.filter(offFit)
   // raio pedido a partir de quem pede ("perto de mim"): só o que está dentro, mesmo que venha menos (ou nada)
-  if (c.maxKm && !c.hood && profile?.home) return near.slice(0, n)
-  if (near.length >= n || !c.hood) return (near.length ? near : all).slice(0, n)
-  const at = hoodCoord(c.hood)
+  if (c.maxKm && !c.hood && profile?.home) return fill(fit, off)
+  if (fit.length >= n) return fit.slice(0, n)
+  const at = c.hood ? hoodCoord(c.hood) : undefined
   const dist = (r: Ranked) => (at ? kmBetween({ lat: at[0], lng: at[1] }, r.place) ?? 99 : 99)
-  return [...near, ...all.filter((r) => r.score <= -20).sort((a, b) => dist(a) - dist(b))].slice(0, n)
+  const far = all.filter((r) => r.score <= -20)
+  if (at) far.sort((a, b) => dist(a) - dist(b))
+  return fill(fit, [...off, ...far])
 }
 
 /* ---------- curadoria da IA sobre os candidatos ---------- */
@@ -527,7 +544,8 @@ export const handlers = [
     if (!criteria.onlyCurated) await Promise.race([discoverForRequest(criteria, profile?.home, body.text).catch(() => 0), delay(7000)])
     await menusP
     const tmp: RoleRequest = { id: uid('q'), authorId: 'me', text: body.text.trim(), criteria, createdAt: Date.now(), status: 'aberto' }
-    let top = rankLayered(criteria, profile, new Set(), 10)
+    // busca rápida não tem votação: mostra só o que encaixa (sem completar com café quando pediu bar, ou 9 km longe)
+    let top = rankLayered(criteria, profile, new Set(), 10, 0)
     const picked = await curateWithLLM(tmp, top, profile)
     if (picked) top = [...picked, ...top.filter((r) => !picked.some((p) => p.place.id === r.place.id))]
     track('quick_search', { n: top.length, niches: criteria.niches })

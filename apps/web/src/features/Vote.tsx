@@ -4,7 +4,7 @@ import { canGoBack } from '../lib/nav'
 import { AnimatePresence, motion, useAnimationControls } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useNavigate, useParams } from 'react-router'
+import { useLocation, useNavigate, useParams } from 'react-router'
 import { ArrowRight, CalendarCheck, CalendarPlus, ChevronRight, Clock, Crown, Info, MapPinPlus, Radio, Send, Share2, Sparkles, Star, X } from 'lucide-react'
 import { slotDate, slotLabel } from '../lib/slot'
 import { Link } from 'react-router'
@@ -38,6 +38,9 @@ const leaderOf = (t: VoteTally[]) => [...t].sort((a, b) => b.count - a.count).fi
 /** Página pública que o link do WhatsApp abre: vota sem login, em qualquer aparelho. */
 export function VotePage() {
   const { id = '' } = useParams()
+  // hash da rota desta tela (não o do navegador): o link de votação não pode pegar o da ficha do lugar
+  const { hash: routeHash } = useLocation()
+  const voteLink = () => currentVoteLink({ id, hash: routeHash })
   const nav = useNavigate()
   const qc = useQueryClient()
   const [ready, setReady] = useState(false)
@@ -147,7 +150,7 @@ export function VotePage() {
         <button onClick={() => nav('/')} className="hit font-serif text-xl italic" aria-label="Ir pro início">rolê<span className="text-accent">.</span></button>
         {/* qualquer pessoa manda a votação adiante (antes só dava depois de votar, e só pelo zap) */}
         {data && (
-          <button onClick={async () => { const via = await shareLink({ text: `Vota no rolê: “${data.request.text}” 👇`, url: currentVoteLink() }, toast); track('vote_reshared', { id, via }) }}
+          <button onClick={async () => { const via = await shareLink({ text: `Vota no rolê: “${data.request.text}” 👇`, url: voteLink() }, toast); track('vote_reshared', { id, via }) }}
             className="ml-auto flex h-9 items-center gap-1.5 rounded-full bg-white/[0.06] px-3.5 text-[13px]" aria-label="Compartilhar votação"><Share2 size={15} />Compartilhar</button>
         )}
         <button onClick={() => (canGoBack() ? nav(-1) : nav('/'))} className={cx('grid size-9 place-items-center rounded-full bg-white/[0.06]', !data && 'ml-auto')} aria-label="Fechar"><X size={16} /></button>
@@ -192,7 +195,7 @@ export function VotePage() {
           })()}
           {decided && (() => {
             const p = data.options.find((o) => o.id === data.request.decidedPlaceId)
-            return p ? <DecidedExtras place={p} time={data.request.decidedTime} createdAt={data.request.createdAt} text={data.request.text} size={data.request.criteria.groupSize} /> : null
+            return p ? <DecidedExtras place={p} time={data.request.decidedTime} createdAt={data.request.createdAt} text={data.request.text} size={data.request.criteria.groupSize} link={voteLink()} /> : null
           })()}
           <VoteLocked d={data} />
           <RsvpBlock d={data} voter={voter} />
@@ -351,7 +354,7 @@ export function VotePage() {
                 <ArrowRight size={16} className="text-mute" />
               </button>
               {iVoted && (
-                <a href={`https://wa.me/?text=${encodeURIComponent(`Já votei no rolê. Falta você 👇\n${currentVoteLink()}`)}`} target="_blank" rel="noreferrer"
+                <a href={`https://wa.me/?text=${encodeURIComponent(`Já votei no rolê. Falta você 👇\n${voteLink()}`)}`} target="_blank" rel="noreferrer"
                   onClick={() => track('vote_reshared', { id })}
                   className="flex items-center justify-center gap-2 rounded-full bg-white/[0.05] py-2.5 text-[13px] text-mute transition-colors hover:text-ink">
                   <Send size={14} />Falta gente votar? Cobra no grupo
