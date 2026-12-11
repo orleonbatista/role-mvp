@@ -620,7 +620,7 @@ export const joinGroup = (gid: string) => call('POST', `/api/groups/${gid}/join`
 
 /* ---------- teto mensal do Google (o servidor conta por SKU e recusa acima do grátis) ---------- */
 export type GoogleSku = 'text_pro' | 'text_ent_atm' | 'details_ent_atm' | 'photo' | 'static'
-export const reserveGoogle = (sku: GoogleSku, n = 1) => call<{ ok: boolean; used: number; cap: number }>('POST', '/api/google/reserve', { sku, n }, { timeout: 3000 })
+export const reserveGoogle = (sku: GoogleSku, n = 1) => call<{ ok: boolean; used: number; cap: number; scope?: 'mes' | 'dia' }>('POST', '/api/google/reserve', { sku, n }, { timeout: 3000 })
 export const googleUsage = () => call<{ month: string; skus: Record<string, { used: number; cap: number; free: number }> }>('GET', '/api/google/usage')
 /** foto do Google guardada no servidor (30 dias, compartilhada): endereço relativo à API ou null */
 export const gphotoLookup = async (name: string) => (await call<{ url: string }>('GET', `/api/gphoto?n=${encodeURIComponent(name)}`, undefined, { timeout: 3000 }))?.url ?? null
