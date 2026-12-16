@@ -3,6 +3,7 @@
 import http from 'node:http'
 import { GetParametersByPathCommand, SSMClient } from '@aws-sdk/client-ssm'
 import { DEFAULT_ORIGINS } from '../http-util.mjs'
+import { emf } from '../emf.mjs'
 
 export async function ssmPath(path) {
   // SSM tem endpoint IPv6 (dual-stack): a VPC não tem NAT nem endpoint de interface
@@ -70,4 +71,5 @@ export function routeOf(rawPath) {
 }
 export function accessLog(fn, event, status, t0, cold) {
   console.log({ t: 'req', fn, route: routeOf(event?.rawPath), method: event?.requestContext?.http?.method ?? 'GET', status: Number(status) || 0, ms: Date.now() - t0, cold: cold ? 1 : 0 })
+  if (Number(status) >= 500) emf('saude', { Http5xx: 1 })
 }

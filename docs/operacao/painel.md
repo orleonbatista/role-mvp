@@ -1,6 +1,6 @@
 # Painel de saúde e produto
 
-Plano aprovado em 16/12/2026 (ADR 41). Fase 1 = saúde no CloudWatch; fase 2 = produto na página /painel do admin.
+Plano aprovado em 16/12/2026 (ADR 41). Fase 1 = saúde no CloudWatch; fase 2 = produto na página /painel do admin; fase 3 = 9 métricas próprias no CloudWatch.
 
 ## Saúde: onde olhar
 
@@ -54,6 +54,23 @@ Página só para admin (`isAdmin`: chave da curadoria ou papel admin). Lê `GET 
 - `/api/stats` (página /testes) agora agrega no banco em vez de ler a tabela de eventos inteira; com a limpeza,
   os contadores de lá passam a cobrir os últimos 180 dias.
 
+## Métricas próprias no CloudWatch (fase 3)
+
+`apps/api/emf.mjs` grava linhas no formato EMF (Embedded Metric Format) no stdout da Lambda; o CloudWatch as
+transforma em métricas sem chamada de API. Só a dimensão `Env`, então são 9 métricas no total:
+
+| Namespace | Métrica | Quando conta |
+|---|---|---|
+| Role/Saude | `Http5xx` | resposta 5xx da Lambda de API ou de IA |
+| Role/Saude | `AiLatencyMs` | tempo de uma chamada à IA que deu certo, somando as tentativas |
+| Role/Saude | `AiFallbacks` | um provedor de IA falhou e a chamada passou pro próximo (ou acabou) |
+| Role/Saude | `AiFailures` | todos os provedores falharam |
+| Role/Saude | `GoogleDenied` | pedido ao Google barrado pelo teto do mês ou do dia |
+| Role/Produto | `PedidosCriados`, `Votos`, `RolesFechados`, `AparelhosAtivos` | uma vez por dia, quando o tick agrega o dia anterior (com a hora do fim daquele dia) |
+
+O dashboard ganhou 3 widgets com elas (falhas, resposta da IA, produto por dia). Nenhum alarme novo: dá pra criar
+um em cima delas depois, dentro dos 10 grátis.
+
 ## Custo
 
 - Dashboard: 1 de 3 grátis, com ~30 métricas (limite grátis: 50 por dashboard).
@@ -62,6 +79,8 @@ Página só para admin (`isAdmin`: chave da curadoria ou papel admin). Lê `GET 
   dividem com a ingestão). Com 7 dias de retenção o volume é pequeno.
 - Linha de acesso: ~150 bytes por requisição, abaixo do alarme de 130 MB/dia por log group.
 - Nenhum alarme novo.
+- Métricas próprias: 9 de 10 grátis. Passar de 10 custa US$ 0,30 por métrica por mês, então qualquer métrica ou
+  dimensão nova precisa tirar outra.
 - /painel: roda no Postgres e nas Lambdas que já existem. Uma leitura custa algumas consultas agregadas; o
   agregado diário é uma vez por dia. Sem recurso novo na AWS.
 

@@ -6,6 +6,7 @@ import { openDb } from './db.mjs'
 import { makeBlob } from './blob.mjs'
 import { track } from './pending.mjs'
 import { curatorProfile } from './curator.mjs'
+import { emf } from './emf.mjs'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -478,6 +479,15 @@ function saveDay(day) {
     ins.run(day, '_done', '', Date.now())
     db.exec('COMMIT')
   } catch (e) { db.exec('ROLLBACK'); throw e }
+  publishDay(day, rows)
+}
+
+/** fase 3: os 4 números de produto do dia viram métricas no CloudWatch (com a hora do fim do dia, até 14 dias atrás) */
+function publishDay(day, rows, now = Date.now()) {
+  const at = dayStart(day) + DAY - 60_000
+  if (now - at > 13 * DAY) return
+  const get = (m) => rows.find((r) => r[0] === m && r[1] === '')?.[2] ?? 0
+  emf('produto', { PedidosCriados: get('req'), Votos: get('votes'), RolesFechados: get('decided'), AparelhosAtivos: get('dau') }, { at })
 }
 
 /** chamado pelo tick: agrega até 7 dias que faltam (do mais antigo pro mais novo) e apaga eventos com mais de 180 dias */
@@ -1167,12 +1177,13 @@ export function googleReserve(sku, n = 1) {
   if (!cap) return null
   // atômico: só soma se couber no teto; sem linha de volta = estourou
   const r = addUsage(monthKey(), sku, n, cap)
-  if (!r) { console.log({ t: 'google_cap', sku, scope: 'mes' }); return { ok: false, used: cap, cap, scope: 'mes' } }
+  if (!r) { console.log({ t: 'google_cap', sku, scope: 'mes' }); emf('saude', { GoogleDenied: 1 }); return { ok: false, used: cap, cap, scope: 'mes' } }
   const method = GOOGLE_METHOD[sku]
   if (method && !addUsage(dayKey(), method, n, GOOGLE_DAY_CAP[method])) {
     // estourou o dia: devolve o que somou no mês
     db.prepare('UPDATE google_usage SET n = n - ? WHERE month = ? AND sku = ?').run(n, monthKey(), sku)
     console.log({ t: 'google_cap', sku, scope: 'dia' })
+    emf('saude', { GoogleDenied: 1 })
     return { ok: false, used: Number(r.n) - n, cap, scope: 'dia' }
   }
   return { ok: true, used: Number(r.n), cap }

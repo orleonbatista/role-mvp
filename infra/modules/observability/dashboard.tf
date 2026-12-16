@@ -114,6 +114,31 @@ locals {
           metrics = [["AWS/Billing", "EstimatedCharges", "Currency", "USD"]]
         }
       },
+      # fase 3: métricas próprias (EMF, apps/api/emf.mjs), 9 no total, só com a dimensão Env
+      {
+        type = "metric", x = 0, y = 37, width = 8, height = 6
+        properties = {
+          title   = "Falhas: 5xx, IA e teto do Google", region = local.region, view = "timeSeries", stat = "Sum", period = 300
+          metrics = [for m in ["Http5xx", "AiFailures", "AiFallbacks", "GoogleDenied"] : ["Role/Saude", m, "Env", var.env]]
+        }
+      },
+      {
+        type = "metric", x = 8, y = 37, width = 8, height = 6
+        properties = {
+          title = "Resposta da IA (ms)", region = local.region, view = "timeSeries", period = 300
+          metrics = [
+            ["Role/Saude", "AiLatencyMs", "Env", var.env, { stat = "p95", label = "p95" }],
+            ["Role/Saude", "AiLatencyMs", "Env", var.env, { stat = "p50", label = "mediana" }],
+          ]
+        }
+      },
+      {
+        type = "metric", x = 16, y = 37, width = 8, height = 6
+        properties = {
+          title   = "Produto por dia (30 dias)", region = local.region, view = "timeSeries", stat = "Sum", period = 86400, start = "-P30D"
+          metrics = [for m in ["AparelhosAtivos", "PedidosCriados", "Votos", "RolesFechados"] : ["Role/Produto", m, "Env", var.env]]
+        }
+      },
     ],
     var.cloudfront_distribution_id == "" ? [] : [
       {
