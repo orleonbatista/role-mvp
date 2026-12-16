@@ -157,4 +157,8 @@ module "observability" {
   db_identifier      = module.data.db_identifier
   dynamo_provisioned = var.dynamo_billing_mode == "PROVISIONED"
   dynamo_capacity    = var.dynamo_capacity
+
+  # painel de saúde e consultas salvas (docs/operacao/painel.md)
+  api_log_group              = module.api.log_group
+  cloudfront_distribution_id = module.web.distribution_id
 }

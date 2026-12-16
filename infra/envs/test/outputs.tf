@@ -15,3 +15,4 @@ output "db_endpoint" { value = module.data.db_endpoint }
 output "cognito_user_pool_id" { value = module.auth.user_pool_id }
 output "cognito_client_id" { value = module.auth.client_id }
 output "cognito_domain" { value = module.auth.hosted_domain }
+output "dashboard" { value = module.observability.dashboard_name }

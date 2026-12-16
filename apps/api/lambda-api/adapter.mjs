@@ -59,3 +59,15 @@ export function forward(event, PORT) {
   })
 }
 
+
+/* Linha de acesso por requisição, pro painel e as consultas salvas do CloudWatch (docs/operacao/painel.md).
+   Objeto único no console.log: com log_format JSON a Lambda grava os campos em message.* (message.route,
+   message.ms...). Só rota normalizada, método, status, tempo e partida a frio: nada de aparelho, IP ou texto. */
+const ID_LIKE = /^(?:\d+|[0-9a-f]{8,}|[A-Za-z0-9_-]{20,}|[a-z]-[A-Za-z0-9]{6,})$/
+export function routeOf(rawPath) {
+  const path = String(rawPath ?? '/').replace(/^\/(gw|ai)(?=\/)/, '').split('?')[0]
+  return path.split('/').map((s) => (s && (ID_LIKE.test(s) || /\d/.test(s) && s.length > 6) ? ':id' : s)).join('/').slice(0, 80) || '/'
+}
+export function accessLog(fn, event, status, t0, cold) {
+  console.log({ t: 'req', fn, route: routeOf(event?.rawPath), method: event?.requestContext?.http?.method ?? 'GET', status: Number(status) || 0, ms: Date.now() - t0, cold: cold ? 1 : 0 })
+}

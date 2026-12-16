@@ -5,7 +5,7 @@
 // Ações por Invoke direto: migrate (cria o usuário IAM do banco), import (traz os dados do PC), tick (rotinas), ping.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { forward, ssmPath, siteOrigins } from './adapter.mjs'
+import { accessLog, forward, ssmPath, siteOrigins } from './adapter.mjs'
 
 const ENV = process.env.ENV ?? 'test'
 const DATA = '/tmp/data'
@@ -22,6 +22,7 @@ const SECRET_ENV = { gemini_api_key: 'GEMINI_API_KEY', groq_api_key: 'GROQ_API_K
 
 
 let boot
+let cold = true // primeira requisição deste contêiner (o REPORT da plataforma fica de fora com system_log_level WARN)
 const ensureBoot = () => (boot ??= bootstrap().catch((e) => { boot = null; throw e }))
 async function bootstrap() {
   mkdirSync(DATA, { recursive: true })
@@ -53,8 +54,16 @@ export async function handler(event, context) {
   if (event?.action) return action(event)
   const headers = event?.headers ?? {}
   if (headers['x-origin-verify'] !== process.env.ORIGIN_VERIFY) return { statusCode: 403, body: '{"error":"forbidden"}' }
-  await ensureBoot()
-  const out = await forward(event, PORT)
+  const t0 = Date.now()
+  const first = cold
+  cold = false
+  let out
+  try {
+    await ensureBoot()
+    out = await forward(event, PORT)
+  } finally {
+    accessLog('api', event, out?.statusCode ?? 500, t0, first)
+  }
   // push e nota de foto continuam depois da resposta: segura o contêiner um pouco pra não congelar no meio
   const { drain } = await import('../pending.mjs')
   await drain(Math.min(8000, Math.max(0, (context?.getRemainingTimeInMillis?.() ?? 10_000) - 2000)))

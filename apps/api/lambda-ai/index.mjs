@@ -4,7 +4,7 @@
 import http from 'node:http'
 import { mkdirSync } from 'node:fs'
 import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda'
-import { forward, siteOrigins, ssmPath } from '../lambda-api/adapter.mjs'
+import { accessLog, forward, siteOrigins, ssmPath } from '../lambda-api/adapter.mjs'
 import { makeAllowedOrigin } from '../http-util.mjs'
 import { createSemaphore } from './semaphore.mjs'
 
@@ -57,9 +57,23 @@ async function bootstrap() {
   await new Promise((r) => server.listen(PORT, '127.0.0.1', r))
 }
 
+let cold = true // primeira requisição deste contêiner (o REPORT da plataforma fica de fora com system_log_level WARN)
 export async function handler(event) {
   if (event?.action === 'ping') return { ok: true, from: 'ai', env: ENV }
   if ((event?.headers ?? {})['x-origin-verify'] !== process.env.ORIGIN_VERIFY) return { statusCode: 403, body: '{"error":"forbidden"}' }
+  const t0 = Date.now()
+  const first = cold
+  cold = false
+  let out
+  try {
+    out = await serve(event)
+    return out
+  } finally {
+    accessLog('ai', event, out?.statusCode ?? 500, t0, first)
+  }
+}
+
+async function serve(event) {
   boot ??= bootstrap().catch((e) => { boot = null; throw e })
   await boot
   // Só as chamadas de IA (POST) disputam vaga no semáforo; /health e o preflight passam direto.

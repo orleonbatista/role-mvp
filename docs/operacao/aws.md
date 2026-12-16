@@ -130,6 +130,6 @@ a cota diária limita esse estrago. Fechamento total: chamadas ao Google pelo se
 - **Deploy** (`pages.yml`): GitHub Pages (legado) e CloudFront/S3; sem cancelar no meio.
 - **E2E** (`e2e.yml`) depois de cada deploy e todo dia; **Auditoria** sob demanda; ambos no CloudFront (endereço do
   `config/llm.json`).
-- **Monitor** a cada 15 min em `/gw/api/health`; **Dependabot** semanal.
+- **Monitor** a cada 15 min em `/gw/api/health`, no site e em `/gw/health` (IA); **Dependabot** semanal. Painel de saúde: [painel.md](painel.md).
 - Rodar local: `cd apps/api && ROLE_DB=pg DB_HOST=127.0.0.1 DB_NAME=roleapp DB_USER=role_app DB_PASSWORD=dev DB_SSL=off node server.mjs`
   e, em outro terminal, `npm run test:pg` e `node test/smoke.mjs http://127.0.0.1:8787`.
