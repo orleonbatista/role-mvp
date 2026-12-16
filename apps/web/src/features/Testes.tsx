@@ -1,7 +1,7 @@
 import { apiBase, adminAnchors, setAnchor } from '../data/remote'
 import { motion } from 'motion/react'
 import { useEffect, useState } from 'react'
-import { Cpu, Database, Download, MessageSquareHeart, Store } from 'lucide-react'
+import { BarChart3, Cpu, Database, Download, MessageSquareHeart, Store } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { googleUsage, pushTest, actClaim, adminClaims, adminUsers, openReports, resolveReport, checkAdmin, getAdminKey, setAdminKey, setUserRole } from '../data/remote'
 import { useToast } from '../ui/Toast'
@@ -172,7 +172,10 @@ export function TestesPage() {
 
   return (
     <Page>
-      <TopBar title={sync?.admin ? 'Painel do admin' : 'Painel da curadoria'} right={<Button variant="soft" className="h-9 px-3 text-xs" icon={<Download size={13} />} onClick={download}>Exportar</Button>} />
+      <TopBar title={sync?.admin ? 'Painel do admin' : 'Painel da curadoria'} right={<>
+        {sync?.admin && <Link to="/painel" className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white/[0.07] px-3 text-xs text-ink"><BarChart3 size={13} />Produto</Link>}
+        <Button variant="soft" className="h-9 px-3 text-xs" icon={<Download size={13} />} onClick={download}>Exportar</Button>
+      </>} />
       {canGlobal && global && (
         <div className="mx-5 mb-3 grid grid-cols-2 rounded-full bg-white/[0.05] p-1 text-[13px]">
           {(['todos', 'aqui'] as const).map((k) => (

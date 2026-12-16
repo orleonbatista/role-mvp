@@ -12,6 +12,7 @@ import { registerDemoSeeds } from './data/seeds/places'
 import { loadExtraEvents } from './data/extraEvents'
 import { loadGooglePlaces } from './data/gplaces'
 import { App } from './app/App'
+import { installClientMetrics } from './lib/clientMetrics'
 import { db } from './db/db'
 import { discoverForTaste, centerOf } from './lib/gdiscover'
 import { registerHood } from './lib/hours'
@@ -88,6 +89,7 @@ async function boot() {
   )
 }
 
+installClientMetrics()
 boot()
 
 import { installScreenFix } from './lib/screen'

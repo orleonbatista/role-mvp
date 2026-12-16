@@ -5,7 +5,7 @@ import { createReadStream } from 'node:fs'
 //   node apps/api/server.mjs        (ou apps\api\start.cmd, que também abre o túnel)
 import http from 'node:http'
 import { moderationRules } from '../../packages/shared/src/llmPrompt.ts'
-import { deviceForLogin, isAdminReq, resolveSession, checkDeadlines, ogPage, photoFile, placePhotoFile, avatarFile, dropPushSub, hooks, pushSubsOf, adminKeyFile, similarExamples, googleLogin, insertReview, placeTexts, dataDir, handleApi, insertPlace, placeForModeration, purgeGoogleSnaps, validLatLng, gphotoGet, gphotoPut, gphotoFile, gphotoName, purgeGphotos } from './api.mjs'
+import { deviceForLogin, isAdminReq, resolveSession, checkDeadlines, ogPage, photoFile, placePhotoFile, avatarFile, dropPushSub, hooks, pushSubsOf, adminKeyFile, similarExamples, googleLogin, insertReview, placeTexts, dataDir, handleApi, insertPlace, placeForModeration, purgeGoogleSnaps, validLatLng, gphotoGet, gphotoPut, gphotoFile, gphotoName, purgeGphotos, painelDaily } from './api.mjs'
 import { cepAddress } from './geo.mjs'
 import { createAi } from './ai.mjs'
 import { DEFAULT_ORIGINS, makeAllowedOrigin, sameOrigin, send, who } from './http-util.mjs'
@@ -242,12 +242,15 @@ const server = http.createServer(async (req, res) => {
 // (opções da votação) saem depois de 30 dias, a não ser que a comunidade tenha confirmado o lugar (catálogo).
 // Na Lambda não há processo vivo: as rotinas rodam pela ação "tick" (agendada no EventBridge).
 if (!process.env.AWS_LAMBDA_FUNCTION_NAME) (await import('./db.mjs')).releaseMigrationLock()
-export function tick() { purgeGoogleSnaps(); checkDeadlines(); purgeGphotos() }
+// painel (ADR 41): agrega os dias fechados e apaga eventos com mais de 180 dias; erro aqui não para o resto do tick
+const painelStep = () => { try { painelDaily() } catch (e) { console.error('painel', e?.message ?? e) } }
+export function tick() { purgeGoogleSnaps(); checkDeadlines(); purgeGphotos(); painelStep() }
 const onLambda = Boolean(process.env.AWS_LAMBDA_FUNCTION_NAME)
 if (!onLambda) {
   purgeGoogleSnaps()
   setInterval(purgeGoogleSnaps, 12 * 3600_000).unref()
   setInterval(checkDeadlines, 5 * 60_000).unref()
+  setInterval(painelStep, 60 * 60_000).unref()
 }
 
 export const listening = new Promise((resolve) => server.listen(PORT, process.env.HOST ?? '127.0.0.1', () => {
