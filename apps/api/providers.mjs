@@ -6,6 +6,7 @@
 //     "models": { "gemini": "gemini-3.5-flash-lite" } }   ← opcional: troca o modelo sem mexer no código
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { emf } from './emf.mjs'
 
 const OLLAMA = process.env.OLLAMA_URL ?? 'http://127.0.0.1:11434'
 
@@ -93,6 +94,7 @@ export function createLLM({ dataDir, ollamaModel }) {
   /** body no formato do Ollama (messages, format = schema JSON, options); devolve { content, model, via } */
   async function chat(body, timeout = 20_000) {
     const order = load().order ?? []
+    const t0 = Date.now()
     let last
     for (const p of order) {
       if (p !== 'ollama' && (!CATALOG[p] || !keyOf(p))) continue
@@ -102,15 +104,18 @@ export function createLLM({ dataDir, ollamaModel }) {
       try {
         const out = p === 'ollama' ? await local(body, timeout) : await cloud(p, body, Math.min(timeout, 15_000))
         bump(p, 'ok')
+        emf('saude', { AiLatencyMs: Date.now() - t0 })
         return out
       } catch (e) {
         bump(p, 'fail')
         last = e
         console.warn(`llm ${p}: ${e.message}`)
+        emf('saude', { AiFallbacks: 1 }) // provedor falhou e a chamada passa pro próximo (ou acaba, abaixo)
         // sobrecarga (503) passa rápido; cota (429) e erro de chave demoram mais
         if (p !== 'ollama') cooldown.set(p, Date.now() + (e.status === 429 ? 120_000 : e.status === 503 ? 15_000 : 60_000))
       }
     }
+    emf('saude', { AiFailures: 1 })
     throw last ?? new Error('nenhum provedor de LLM disponível')
   }
 
