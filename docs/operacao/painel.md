@@ -54,6 +54,21 @@ Página só para admin (`isAdmin`: chave da curadoria ou papel admin). Lê `GET 
 - `/api/stats` (página /testes) agora agrega no banco em vez de ler a tabela de eventos inteira; com a limpeza,
   os contadores de lá passam a cobrir os últimos 180 dias.
 
+### Testes automáticos fora das métricas
+
+Os testes E2E e a auditoria rodam contra produção. Para não inflar o painel:
+
+- O app manda `automated: true` no lote de `/api/track` quando o navegador é controlado por automação
+  (`navigator.webdriver`). O servidor descarta o lote nesse caso, e também quando o navegador se anuncia headless
+  ou quando o aparelho é de uma conta de teste (o @ começa com `e2e`, porque nasce do nome "E2E …").
+- Pedidos, decisões e votos de contas de teste ficam fora das contagens diárias.
+- O servidor guarda a hora do evento só se ela cair nos últimos 7 dias; fora disso usa a hora de chegada.
+  Um evento com hora 1 (1970) fez a agregação começar em 1970 e deixou o painel zerado.
+- Limpeza dos dados de teste que já entraram: ação `purgeTests` da Lambda da API, por Invoke. Sem `apply: true` só
+  conta o que sairia. Apaga as contas `e2e…`, os aparelhos anônimos listados em `devices` (recusa a lista inteira se
+  algum tiver conta de verdade), os pedidos dessas contas com tudo que pende deles, os agregados dos dias afetados e
+  os anteriores a 2020, e depois reagrega.
+
 ## Métricas próprias no CloudWatch (fase 3)
 
 `apps/api/emf.mjs` grava linhas no formato EMF (Embedded Metric Format) no stdout da Lambda; o CloudWatch as

@@ -77,6 +77,8 @@ async function action(ev) {
     case 'migrate': return (await import('./admin.mjs')).migrate(ev)
     case 'import': { await ensureBoot(); return (await import('./admin.mjs')).importDump(ev) }
     case 'sql': return (await import('./admin.mjs')).sql(ev)
+    // limpeza de dados de teste automático (contagem por padrão; apply: true apaga). Ver purgeTestData no api.mjs
+    case 'purgeTests': { await ensureBoot(); return (await import('../api.mjs')).purgeTestData(ev) }
     // a Lambda de IA (fora da VPC) pede ao banco só o que o prompt precisa
     case 'aiContext': {
       await ensureBoot()

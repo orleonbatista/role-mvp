@@ -463,9 +463,9 @@ function computeDay(day) {
   let fbN = 0, fbSum = 0
   for (const f of db.prepare('SELECT data FROM feedback WHERE at >= ? AND at < ?').all(t0, t1)) { const sc = Number(parse(f.data)?.score); if (sc > 0) { fbN++; fbSum += sc } }
   if (fbN) rows.push(['fb_n', '', fbN], ['fb_sum', '', fbSum])
-  rows.push(['req', '', Number(db.prepare('SELECT COUNT(*) n FROM requests WHERE created_at >= ? AND created_at < ?').get(t0, t1).n)])
-  rows.push(['decided', '', Number(db.prepare('SELECT COUNT(*) n FROM requests WHERE decided_at >= ? AND decided_at < ?').get(t0, t1).n)])
-  rows.push(['votes', '', Number(db.prepare('SELECT COUNT(*) n FROM votes WHERE at >= ? AND at < ?').get(t0, t1).n)])
+  rows.push(['req', '', Number(db.prepare(`SELECT COUNT(*) n FROM requests WHERE created_at >= ? AND created_at < ? AND ${NOT_TEST('author_device')}`).get(t0, t1).n)])
+  rows.push(['decided', '', Number(db.prepare(`SELECT COUNT(*) n FROM requests WHERE decided_at >= ? AND decided_at < ? AND ${NOT_TEST('author_device')}`).get(t0, t1).n)])
+  rows.push(['votes', '', Number(db.prepare(`SELECT COUNT(*) n FROM votes WHERE at >= ? AND at < ? AND ${NOT_TEST('device')}`).get(t0, t1).n)])
   return rows
 }
 
@@ -493,7 +493,8 @@ function publishDay(day, rows, now = Date.now()) {
 /** chamado pelo tick: agrega até 7 dias que faltam (do mais antigo pro mais novo) e apaga eventos com mais de 180 dias */
 export function painelDaily(now = Date.now()) {
   const yesterday = dayOf(now - DAY), floor = dayOf(now - KEEP_DAYS * DAY)
-  const first = db.prepare('SELECT MIN(at) a FROM events').get()?.a
+  // só olha até 1100 dias atrás (o alcance do /painel): um evento com hora errada (ex.: at = 1) não faz o tick andar desde 1970
+  const first = db.prepare('SELECT MIN(at) a FROM events WHERE at >= ?').get(now - 1100 * DAY)?.a
   if (first == null) return { done: 0 }
   const done = new Set(db.prepare("SELECT day FROM metrics_daily WHERE metric = '_done' AND day >= ?").all(dayOf(Number(first))).map((r) => r.day))
   let day = dayOf(Number(first)), n = 0, missing = 0
@@ -505,6 +506,62 @@ export function painelDaily(now = Date.now()) {
   // só apaga eventos brutos de dias já agregados (D3: brutos 180 dias, agregados para sempre)
   const purged = missing ? 0 : Number(db.prepare('DELETE FROM events WHERE at < ?').run(dayStart(floor)).changes ?? 0)
   return { done: n, purged }
+}
+
+/** limpeza de dados de teste automático (E2E, auditoria), só por Invoke na Lambda (ação purgeTests). Apaga as contas de
+ *  teste (@ que começa com e2e) e os aparelhos listados em `devices`, que precisam ser anônimos (sem conta) ou de teste:
+ *  um aparelho com conta de verdade faz a chamada recusar tudo. Sem `apply: true` só conta o que sairia.
+ *  Depois apaga os agregados dos dias afetados (e os anteriores a 2020, de horas erradas) e reagrega na hora. */
+const PURGE_DEVICE_TABLES = ['reviews', 'group_members', 'votes', 'suggestions', 'feedback', 'leads', 'events', 'examples', 'slots', 'rsvps',
+  'push_subs', 'sessions', 'blocks', 'lists', 'party_guests', 'parties', 'place_videos', 'approvals', 'avail', 'checkins', 'voices',
+  'anchors', 'weekly', 'inbox', 'bring', 'invites', 'group_messages', 'messages', 'users']
+const PURGE_REQUEST_TABLES = ['votes', 'suggestions', 'slots', 'rsvps', 'messages', 'approvals', 'avail']
+export function purgeTestData(ev = {}, now = Date.now()) {
+  const asked = [...new Set((Array.isArray(ev.devices) ? ev.devices : []).map(String))].slice(0, 500)
+  const real = asked.filter((d) => { const h = db.prepare('SELECT handle FROM users WHERE device = ?').get(d); return h && !String(h.handle ?? '').startsWith('e2e') })
+  if (real.length) return { ok: false, error: 'aparelho com conta de verdade na lista', real }
+  const accounts = db.prepare("SELECT device FROM users WHERE handle LIKE 'e2e%'").all().map((r) => r.device)
+  const devs = [...new Set([...accounts, ...asked])]
+  const IN = `(${devs.map(() => '?').join(', ') || "''"})`
+  const reqs = devs.length ? db.prepare(`SELECT id, created_at, decided_at FROM requests WHERE author_device IN ${IN}`).all(...devs) : []
+  const days = new Set()
+  if (devs.length) for (const r of db.prepare(`SELECT at FROM events WHERE device IN ${IN}`).all(...devs)) days.add(dayOf(Number(r.at)))
+  for (const r of reqs) { days.add(dayOf(Number(r.created_at))); if (r.decided_at) days.add(dayOf(Number(r.decided_at))) }
+  const count = (sql, args) => Number(db.prepare(sql).get(...args).n)
+  const out = { ok: true, apply: ev.apply === true, accounts: accounts.length, anonymous: devs.length - accounts.length, requests: reqs.length, rows: {}, days: [...days].sort() }
+  for (const t of PURGE_DEVICE_TABLES) if (devs.length) out.rows[t] = count(`SELECT COUNT(*) n FROM ${t} WHERE device IN ${IN}`, devs)
+  if (reqs.length) { const R = `(${reqs.map(() => '?').join(', ')})`, ids = reqs.map((r) => r.id); out.requestRows = {}; for (const t of PURGE_REQUEST_TABLES) out.requestRows[t] = count(`SELECT COUNT(*) n FROM ${t} WHERE request_id IN ${R}`, ids) }
+  if (devs.length) out.rows.friendships = count(`SELECT COUNT(*) n FROM friendships WHERE a IN ${IN} OR b IN ${IN}`, [...devs, ...devs])
+  // tabelas com arquivos ou conteúdo público não entram na limpeza; se tiverem algo desses aparelhos, só avisa
+  const kept = {}
+  for (const t of ['photos', 'place_photos', 'places', 'menus', 'submissions', 'reports', 'curation_log']) if (devs.length) { const n = count(`SELECT COUNT(*) n FROM ${t} WHERE device IN ${IN}`, devs); if (n) kept[t] = n }
+  out.kept = kept
+  out.rows.events_bad_time = count('SELECT COUNT(*) n FROM events WHERE at < ?', [946_684_800_000])
+  out.rows.metrics_daily = count("SELECT COUNT(*) n FROM metrics_daily WHERE day < '2020-01-01'", []) + (days.size ? count(`SELECT COUNT(*) n FROM metrics_daily WHERE day IN (${[...days].map(() => '?').join(', ')})`, [...days]) : 0)
+  if (!out.apply) return out
+  db.exec('BEGIN')
+  try {
+    for (const r of reqs) {
+      for (const t of PURGE_REQUEST_TABLES) db.prepare(`DELETE FROM ${t} WHERE request_id = ?`).run(r.id)
+      db.prepare('DELETE FROM group_messages WHERE ref = ?').run(r.id)
+      db.prepare('DELETE FROM inbox WHERE url LIKE ?').run(`%${r.id}`)
+      db.prepare('DELETE FROM requests WHERE id = ?').run(r.id)
+    }
+    if (devs.length) {
+      for (const t of PURGE_DEVICE_TABLES) db.prepare(`DELETE FROM ${t} WHERE device IN ${IN}`).run(...devs)
+      db.prepare(`DELETE FROM friendships WHERE a IN ${IN} OR b IN ${IN}`).run(...devs, ...devs)
+      db.prepare('DELETE FROM groups WHERE id NOT IN (SELECT group_id FROM group_members) AND id NOT IN (SELECT group_id FROM requests WHERE group_id IS NOT NULL)').run()
+    }
+    db.prepare('DELETE FROM events WHERE at < ?').run(946_684_800_000)
+    db.prepare("DELETE FROM metrics_daily WHERE day < '2020-01-01'").run()
+    if (days.size) db.prepare(`DELETE FROM metrics_daily WHERE day IN (${[...days].map(() => '?').join(', ')})`).run(...days)
+    db.exec('COMMIT')
+  } catch (e) { db.exec('ROLLBACK'); throw e }
+  for (const d of devs) blob.del(`avatars/${pseudo(d)}.jpg`)
+  let redone = 0
+  for (let i = 0; i < 20; i++) { const r = painelDaily(now); redone += r.done ?? 0; if (!r.done) break }
+  out.redone = redone
+  return out
 }
 
 const PAINEL_SERIES = ['dau', 'new', 'req', 'votes', 'decided', 'fb_n', 'fb_sum', 'lcp_p75', 'ttfb_p75']
@@ -1044,6 +1101,10 @@ const handleOf = (d) => { const h = db.prepare('SELECT handle FROM users WHERE d
 // conta de teste automático (E2E, auditoria, sondas): nome "E2E …" ou "[E2E] …", ou @ que começa com e2e. Não entra
 // em listas públicas (ranking, curadores); antes só o nome "E2E…" era filtrado e sobravam @e2elocal, @e2eprobe etc.
 const isTestAccount = (name, handle) => /^\[?e2e/i.test(String(name ?? '').trim()) || /^@?e2e/i.test(String(handle ?? ''))
+/** chamada de teste automático: navegador controlado por automação, headless, ou aparelho com conta de teste */
+const isAutomated = (req, body, device) => body?.automated === true || /HeadlessChrome|Playwright/i.test(String(req.headers['user-agent'] ?? '')) || isTestAccount(userName(device), handleOf(device))
+// aparelhos de contas de teste (o @ nasce do nome, então "E2E …" vira @e2e…), para tirar das contagens por tabela
+const NOT_TEST = (col) => `${col} NOT IN (SELECT device FROM users WHERE handle LIKE 'e2e%')`
 const slugHandle = (h) => String(h ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/^@/, '').replace(/[^a-z0-9_.]/g, '').slice(0, 20)
 // nome normalizado indexado pra busca de pessoas (NF30)
 for (const u of db.prepare('SELECT device, data FROM users WHERE name_norm IS NULL').all()) db.prepare('UPDATE users SET name_norm = ? WHERE device = ?').run(normTxt(parse(u.data)?.name ?? ''), u.device)
@@ -2289,9 +2350,14 @@ export function handleApi(method, path, req, body) {
   /* ---- métricas, feedback, leads ---- */
   if (write && path === '/api/track') {
     const list = Array.isArray(body.events) ? body.events.slice(0, 60) : []
+    // testes automáticos (E2E, auditoria) não entram nas métricas: o navegador avisa (navigator.webdriver), o UA é de
+    // navegador headless ou a conta é de teste. O E2E emula um Pixel 7, então só o UA não basta.
+    if (isAutomated(req, body, device)) return ok({ ok: true, n: 0, test: true })
     for (const e of list) {
       if (!RE.evName.test(String(e?.name)) || typeof e.id !== 'string') continue
-      q.insEv.run(str(e.id, 40), device, e.name, str(e.props?.src, 40) || null, str(e.path, 80), json(e.props, 1500) ?? '{}', int(e.at, now))
+      // hora do aparelho só vale se for plausível (fila offline de até 7 dias); senão usa a do servidor
+      const at = int(e.at, now)
+      q.insEv.run(str(e.id, 40), device, e.name, str(e.props?.src, 40) || null, str(e.path, 80), json(e.props, 1500) ?? '{}', at > now - 7 * DAY && at < now + 600_000 ? at : now)
     }
     return ok({ ok: true, n: list.length })
   }
