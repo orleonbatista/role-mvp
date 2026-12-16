@@ -522,12 +522,14 @@ export function purgeTestData(ev = {}, now = Date.now()) {
   if (real.length) return { ok: false, error: 'aparelho com conta de verdade na lista', real }
   const accounts = db.prepare("SELECT device FROM users WHERE handle LIKE 'e2e%'").all().map((r) => r.device)
   const devs = [...new Set([...accounts, ...asked])]
+  // SQL montado aqui (nome de tabela e lista IN) não passa pelo pg-static, que só lê literais; foi testado no Postgres local
+  const q = (sql) => db.prepare(sql)
+  const count = (sql, args) => Number(q(sql).get(...args).n)
   const IN = `(${devs.map(() => '?').join(', ') || "''"})`
-  const reqs = devs.length ? db.prepare(`SELECT id, created_at, decided_at FROM requests WHERE author_device IN ${IN}`).all(...devs) : []
+  const reqs = devs.length ? q(`SELECT id, created_at, decided_at FROM requests WHERE author_device IN ${IN}`).all(...devs) : []
   const days = new Set()
-  if (devs.length) for (const r of db.prepare(`SELECT at FROM events WHERE device IN ${IN}`).all(...devs)) days.add(dayOf(Number(r.at)))
+  if (devs.length) for (const r of q(`SELECT at FROM events WHERE device IN ${IN}`).all(...devs)) days.add(dayOf(Number(r.at)))
   for (const r of reqs) { days.add(dayOf(Number(r.created_at))); if (r.decided_at) days.add(dayOf(Number(r.decided_at))) }
-  const count = (sql, args) => Number(db.prepare(sql).get(...args).n)
   const out = { ok: true, apply: ev.apply === true, accounts: accounts.length, anonymous: devs.length - accounts.length, requests: reqs.length, rows: {}, days: [...days].sort() }
   for (const t of PURGE_DEVICE_TABLES) if (devs.length) out.rows[t] = count(`SELECT COUNT(*) n FROM ${t} WHERE device IN ${IN}`, devs)
   if (reqs.length) { const R = `(${reqs.map(() => '?').join(', ')})`, ids = reqs.map((r) => r.id); out.requestRows = {}; for (const t of PURGE_REQUEST_TABLES) out.requestRows[t] = count(`SELECT COUNT(*) n FROM ${t} WHERE request_id IN ${R}`, ids) }
@@ -542,19 +544,19 @@ export function purgeTestData(ev = {}, now = Date.now()) {
   db.exec('BEGIN')
   try {
     for (const r of reqs) {
-      for (const t of PURGE_REQUEST_TABLES) db.prepare(`DELETE FROM ${t} WHERE request_id = ?`).run(r.id)
+      for (const t of PURGE_REQUEST_TABLES) q(`DELETE FROM ${t} WHERE request_id = ?`).run(r.id)
       db.prepare('DELETE FROM group_messages WHERE ref = ?').run(r.id)
       db.prepare('DELETE FROM inbox WHERE url LIKE ?').run(`%${r.id}`)
       db.prepare('DELETE FROM requests WHERE id = ?').run(r.id)
     }
     if (devs.length) {
-      for (const t of PURGE_DEVICE_TABLES) db.prepare(`DELETE FROM ${t} WHERE device IN ${IN}`).run(...devs)
-      db.prepare(`DELETE FROM friendships WHERE a IN ${IN} OR b IN ${IN}`).run(...devs, ...devs)
+      for (const t of PURGE_DEVICE_TABLES) q(`DELETE FROM ${t} WHERE device IN ${IN}`).run(...devs)
+      q(`DELETE FROM friendships WHERE a IN ${IN} OR b IN ${IN}`).run(...devs, ...devs)
       db.prepare('DELETE FROM groups WHERE id NOT IN (SELECT group_id FROM group_members) AND id NOT IN (SELECT group_id FROM requests WHERE group_id IS NOT NULL)').run()
     }
     db.prepare('DELETE FROM events WHERE at < ?').run(946_684_800_000)
     db.prepare("DELETE FROM metrics_daily WHERE day < '2020-01-01'").run()
-    if (days.size) db.prepare(`DELETE FROM metrics_daily WHERE day IN (${[...days].map(() => '?').join(', ')})`).run(...days)
+    if (days.size) q(`DELETE FROM metrics_daily WHERE day IN (${[...days].map(() => '?').join(', ')})`).run(...days)
     db.exec('COMMIT')
   } catch (e) { db.exec('ROLLBACK'); throw e }
   for (const d of devs) blob.del(`avatars/${pseudo(d)}.jpg`)
