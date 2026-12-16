@@ -971,11 +971,12 @@ export function googleReserve(sku, n = 1) {
   if (!cap) return null
   // atômico: só soma se couber no teto; sem linha de volta = estourou
   const r = addUsage(monthKey(), sku, n, cap)
-  if (!r) return { ok: false, used: cap, cap, scope: 'mes' }
+  if (!r) { console.log({ t: 'google_cap', sku, scope: 'mes' }); return { ok: false, used: cap, cap, scope: 'mes' } }
   const method = GOOGLE_METHOD[sku]
   if (method && !addUsage(dayKey(), method, n, GOOGLE_DAY_CAP[method])) {
     // estourou o dia: devolve o que somou no mês
     db.prepare('UPDATE google_usage SET n = n - ? WHERE month = ? AND sku = ?').run(n, monthKey(), sku)
+    console.log({ t: 'google_cap', sku, scope: 'dia' })
     return { ok: false, used: Number(r.n) - n, cap, scope: 'dia' }
   }
   return { ok: true, used: Number(r.n), cap }

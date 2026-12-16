@@ -95,3 +95,11 @@ Formato curto: **decisão**, **por quê**, **trade-off**.
 40. **Fotos do lugar: uma largura só (720 px).** Miniatura e carrossel usam o mesmo endereço guardado; antes cada um
     pedia um tamanho, gastava cota em dobro e um aparecia sem o outro.
 
+41. **Painel de saúde no CloudWatch, painel de produto no próprio app.** Saúde: dashboard `role-test-saude` e consultas
+    salvas do Logs Insights sobre uma linha de acesso por requisição (rota normalizada, status, tempo, partida a frio;
+    sem aparelho, IP ou texto). Produto: eventos próprios no Postgres e uma página /painel no admin (fase 2). Nada sai
+    da conta e fica tudo no Always Free; nenhum alarme novo (os 21 de hoje já passam dos 10 grátis, ~US$ 1,10/mês).
+    Eventos brutos por 180 dias, agregados diários para sempre; logs das Lambdas seguem em 7 dias. Aprovado em
+    16/12/2026 (plano "Rolê — plano do painel de saúde e produto"). *Trade-off:* sem PostHog, funis e retenção
+    são consultas nossas; Managed Grafana, Grafana Cloud, ELK/OpenSearch e RUM ficaram de fora por custo ou por tirar
+    dados da conta.
