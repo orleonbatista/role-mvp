@@ -397,7 +397,9 @@ export async function flushEvents() {
   timer = null
   if (!queue.length) return
   const batch = queue.splice(0, 60)
-  const ok = await call('POST', '/api/track', { events: batch })
+  // navegador controlado por automação (E2E com Playwright, auditoria): o servidor descarta, para não contar nas métricas
+  const automated = typeof navigator !== 'undefined' && navigator.webdriver === true
+  const ok = await call('POST', '/api/track', automated ? { events: batch, automated } : { events: batch })
   if (!ok) queue.unshift(...batch) // tenta de novo no próximo lote
   else if (queue.length) timer = setTimeout(flushEvents, 500)
 }

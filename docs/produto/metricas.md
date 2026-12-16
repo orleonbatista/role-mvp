@@ -8,6 +8,9 @@ SQLite do PC. Cada evento leva junto:
   (divulgador), `evt` (evento sem @) ou `direto`;
 - `path`: a rota onde aconteceu.
 
+Testes automáticos (E2E, auditoria) e contas de teste não entram: o servidor descarta os eventos deles. Ver
+`docs/operacao/painel.md`, seção "Testes automáticos fora das métricas".
+
 ## Funil principal (o loop)
 
 | Etapa | Evento | Pergunta que responde |
