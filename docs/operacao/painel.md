@@ -1,6 +1,6 @@
 # Painel de saúde e produto
 
-Plano aprovado em 16/12/2026 (ADR 41). Fase 1 = saúde; a página de produto (/painel no admin) vem na fase 2.
+Plano aprovado em 16/12/2026 (ADR 41). Fase 1 = saúde no CloudWatch; fase 2 = produto na página /painel do admin.
 
 ## Saúde: onde olhar
 
@@ -26,6 +26,34 @@ As Lambdas de API e IA gravam uma linha por requisição (`apps/api/lambda-api/a
 (`system_log_level = "WARN"`), por isso a partida a frio vem de `cold`. Recusas do teto do Google gravam
 `{"t":"google_cap","sku":...,"scope":"dia"|"mes"}`.
 
+## Produto: /painel
+
+Página só para admin (`isAdmin`: chave da curadoria ou papel admin). Lê `GET /api/painel?from=AAAA-MM-DD&to=AAAA-MM-DD`
+(dias do Brasil, inclusivos; padrão: últimos 30 dias).
+
+- **Filtros:** hoje, 7 dias, 30 dias, este mês, este ano ou intervalo de datas. Tudo fica na URL (`p`, `from`, `to`,
+  `cmp`, `r`, `tv`), então um link abre a mesma visão.
+- **Comparação:** cada número mostra a variação contra o período anterior de mesmo tamanho; a linha do anterior
+  aparece tracejada no gráfico.
+- **Atualização automática:** desligada, 1, 5 ou 15 min. No modo TV o padrão é 5 min.
+- **Modo TV** (`?tv=1` ou o botão no topo): tela inteira 16:9, fontes que crescem com a tela, relógio e tela
+  sempre acesa (Wake Lock) enquanto a aba estiver aberta.
+- **Blocos:** 9 números do período (pessoas ativas, aparelhos novos, pedidos, votos, rolês fechados, avaliações,
+  nota do feedback, erros no app, carregamento p75), série por dia (ou por hora quando o período é um dia), funil
+  de pessoas, as metas de `docs/produto/metricas.md`, retenção semanal (8 coortes, semanas +1 a +4), origem,
+  uso do Google contra o teto e curadoria.
+
+### Como os números são guardados
+
+- O tick (EventBridge, a cada 5 min) chama `painelDaily()`: agrega até 7 dias fechados que faltam em
+  `metrics_daily (day, metric, dim, value)` e, depois que todos os dias antigos estão agregados, apaga eventos com
+  mais de 180 dias (decisão D3). Os agregados ficam para sempre.
+- O dia de hoje e os dois anteriores, se ainda não fechados, são calculados na hora a cada leitura.
+- Pessoas distintas no período (ativos, funil, metas) vêm dos eventos brutos. Para períodos que passam de 180 dias
+  a resposta traz `aproximado: true` e a página avisa.
+- `/api/stats` (página /testes) agora agrega no banco em vez de ler a tabela de eventos inteira; com a limpeza,
+  os contadores de lá passam a cobrir os últimos 180 dias.
+
 ## Custo
 
 - Dashboard: 1 de 3 grátis, com ~30 métricas (limite grátis: 50 por dashboard).
@@ -34,5 +62,7 @@ As Lambdas de API e IA gravam uma linha por requisição (`apps/api/lambda-api/a
   dividem com a ingestão). Com 7 dias de retenção o volume é pequeno.
 - Linha de acesso: ~150 bytes por requisição, abaixo do alarme de 130 MB/dia por log group.
 - Nenhum alarme novo.
+- /painel: roda no Postgres e nas Lambdas que já existem. Uma leitura custa algumas consultas agregadas; o
+  agregado diário é uma vez por dia. Sem recurso novo na AWS.
 
 Desligar: `enable_dashboard = false` no módulo `observability`.

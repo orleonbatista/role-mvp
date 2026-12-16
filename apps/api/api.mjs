@@ -175,6 +175,12 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS ix_voffers ON venue_offers(request_id);
   CREATE TABLE IF NOT EXISTS menus (place_id TEXT PRIMARY KEY, items TEXT NOT NULL, status TEXT NOT NULL, device TEXT NOT NULL, at INTEGER NOT NULL);
 `)
+// painel de produto (ADR 41): agregados por dia do Brasil, guardados para sempre; os eventos brutos ficam 180 dias
+db.exec(`
+  CREATE TABLE IF NOT EXISTS metrics_daily (day TEXT NOT NULL, metric TEXT NOT NULL, dim TEXT NOT NULL DEFAULT '', value REAL NOT NULL, PRIMARY KEY (day, metric, dim));
+  CREATE INDEX IF NOT EXISTS ix_events_name_at ON events(name, at);
+  CREATE INDEX IF NOT EXISTS ix_events_device_at ON events(device, at);
+`)
 // denúncias antigas (antes da tabela hidden): o que já tinha 3 continua oculto
 db.prepare("INSERT OR IGNORE INTO hidden (kind, target_id, why, at) SELECT kind, target_id, 'denúncias', MAX(at) FROM reports WHERE status = 'aberta' GROUP BY kind, target_id HAVING COUNT(*) >= 3").run()
 
@@ -366,11 +372,10 @@ function peopleStats() {
 }
 
 /** chamadas ao Google por SKU (eventos google_call dos aparelhos), no mês e hoje (UTC, como o Google cobra) */
-function apiStats(events) {
+function apiStats() {
   const d = new Date(), m0 = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1), t0 = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())
   const month = {}, today = {}
-  for (const e of events) {
-    if (e.name !== 'google_call' || e.at < m0) continue
+  for (const e of db.prepare("SELECT props, at FROM events WHERE name = 'google_call' AND at >= ?").all(m0)) {
     const sku = parse(e.props)?.sku ?? '?'
     month[sku] = (month[sku] ?? 0) + 1
     if (e.at >= t0) today[sku] = (today[sku] ?? 0) + 1
@@ -378,12 +383,16 @@ function apiStats(events) {
   return { month, today }
 }
 
+const FUNNEL_STEPS = [['abriu o app', 'app_open'], ['fez o cadastro', 'onboarding_done'], ['criou pedido', 'request_created'], ['mandou pro grupo', 'share_sent'], ['votou', 'vote_cast'], ['fechou rolê', 'decided'], ['avaliou', 'review_saved']]
+/** aparelhos distintos por evento num intervalo */
+const distinctBy = (t0, t1) => Object.fromEntries(db.prepare('SELECT name, COUNT(DISTINCT device) n FROM events WHERE at >= ? AND at < ? GROUP BY name').all(t0, t1).map((r) => [r.name, Number(r.n)]))
+
 /** funil dos últimos 30 dias: pessoas (aparelhos distintos por etapa) e pedidos (do criado ao avaliado) */
-function funnelStats(events) {
+function funnelStats() {
   const since = Date.now() - 30 * 86_400_000
-  const steps = [['abriu o app', 'app_open'], ['fez o cadastro', 'onboarding_done'], ['criou pedido', 'request_created'], ['mandou pro grupo', 'share_sent'], ['votou', 'vote_cast'], ['fechou rolê', 'decided'], ['avaliou', 'review_saved']]
-  const people = steps.map(([label, name]) => ({ label, n: new Set(events.filter((e) => e.at >= since && e.name === name).map((e) => e.device)).size }))
-  const one = (sql) => db.prepare(sql).get(since).n
+  const d = distinctBy(since, Date.now() + 60_000)
+  const people = FUNNEL_STEPS.map(([label, name]) => ({ label, n: d[name] ?? 0 }))
+  const one = (sql) => Number(db.prepare(sql).get(since).n)
   const requests = [
     { label: 'pedidos criados', n: one('SELECT COUNT(*) n FROM requests WHERE created_at >= ?') },
     { label: 'com voto de outra pessoa', n: one('SELECT COUNT(DISTINCT r.id) n FROM requests r JOIN votes v ON v.request_id = r.id AND v.device != r.author_device WHERE r.created_at >= ?') },
@@ -393,20 +402,22 @@ function funnelStats(events) {
   return { people, requests }
 }
 
+// tudo com agregação no banco: antes o /api/stats lia a tabela de eventos inteira a cada 15 s
 function stats() {
-  const events = db.prepare('SELECT device, name, src, path, props, at FROM events ORDER BY at').all()
-  const counts = {}
-  const bySrc = {}
-  for (const e of events) {
-    counts[e.name] = (counts[e.name] ?? 0) + 1
-    const row = (bySrc[e.src || 'direto'] ??= { app_open: 0, vote_cast: 0, onboarding_done: 0, request_created: 0, story_shared: 0, event_group_created: 0 })
-    if (e.name in row) row[e.name]++
+  const counts = {}, bySrc = {}
+  let total = 0
+  for (const r of db.prepare("SELECT COALESCE(src, 'direto') s, name, COUNT(*) n FROM events GROUP BY 1, 2").all()) {
+    const n = Number(r.n)
+    counts[r.name] = (counts[r.name] ?? 0) + n
+    total += n
+    const row = (bySrc[r.s] ??= { app_open: 0, vote_cast: 0, onboarding_done: 0, request_created: 0, story_shared: 0, event_group_created: 0 })
+    if (r.name in row) row[r.name] += n
   }
-  const devices = new Set(events.map((e) => e.device)).size
+  const span = db.prepare('SELECT MIN(at) a, MAX(at) b, COUNT(DISTINCT device) d FROM events').get()
   return {
-    counts, total: events.length, devices, bySrc, people: peopleStats(), apis: apiStats(events), funnel: funnelStats(events),
-    firstAt: events[0]?.at, lastAt: events[events.length - 1]?.at,
-    recent: events.slice(-30).reverse().map((e) => ({ ...e, props: parse(e.props) ?? {} })),
+    counts, total, devices: Number(span?.d ?? 0), bySrc, people: peopleStats(), apis: apiStats(), funnel: funnelStats(),
+    firstAt: span?.a == null ? undefined : Number(span.a), lastAt: span?.b == null ? undefined : Number(span.b),
+    recent: db.prepare('SELECT device, name, src, path, props, at FROM events ORDER BY at DESC LIMIT 30').all().map((e) => ({ ...e, at: Number(e.at), props: parse(e.props) ?? {} })),
     feedback: db.prepare('SELECT data, at FROM feedback ORDER BY at DESC LIMIT 100').all().map((f) => ({ ...parse(f.data), at: f.at })),
     leads: db.prepare('SELECT data, at FROM leads ORDER BY at DESC LIMIT 100').all().map((l) => ({ ...parse(l.data), at: l.at })),
     totals: {
@@ -415,6 +426,191 @@ function stats() {
       suggestions: db.prepare('SELECT COUNT(*) AS n FROM suggestions').get().n,
       decided: db.prepare('SELECT COUNT(*) AS n FROM requests WHERE decided_place IS NOT NULL').get().n,
     },
+  }
+}
+
+/* ---------- painel de produto (ADR 41, fase 2) ----------
+   Cada dia do Brasil (UTC-3) que termina vira linhas em metrics_daily (guardadas para sempre). O tick agrega os dias que
+   faltam e apaga eventos com mais de 180 dias, só depois que o dia deles já foi agregado. O /api/painel lê os agregados,
+   calcula na hora o que ainda não fechou e usa os eventos brutos para o que depende de aparelho distinto no período. */
+const DAY = 86_400_000, BRT = 3 * 3_600_000, KEEP_DAYS = 180
+const dayOf = (at) => new Date(at - BRT).toISOString().slice(0, 10)
+const dayStart = (day) => Date.parse(`${day}T00:00:00Z`) + BRT
+const nextDay = (day) => dayOf(dayStart(day) + DAY + 1)
+const p75 = (xs) => { if (!xs.length) return null; const s = [...xs].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor(s.length * 0.75))] }
+
+/** linhas de um dia: [metric, dim, value] */
+function computeDay(day) {
+  const t0 = dayStart(day), t1 = t0 + DAY, rows = []
+  for (const r of db.prepare('SELECT name, COUNT(*) n, COUNT(DISTINCT device) d FROM events WHERE at >= ? AND at < ? GROUP BY name').all(t0, t1)) {
+    rows.push(['ev', r.name, Number(r.n)], ['evd', r.name, Number(r.d)])
+  }
+  rows.push(['dau', '', Number(db.prepare('SELECT COUNT(DISTINCT device) n FROM events WHERE at >= ? AND at < ?').get(t0, t1).n)])
+  rows.push(['new', '', Number(db.prepare('SELECT COUNT(*) n FROM (SELECT device, MIN(at) f FROM events GROUP BY device) x WHERE x.f >= ? AND x.f < ?').get(t0, t1).n)])
+  for (const r of db.prepare("SELECT COALESCE(src, 'direto') s, name, COUNT(DISTINCT device) n FROM events WHERE at >= ? AND at < ? AND name IN ('app_open', 'onboarding_done', 'request_created', 'vote_cast') GROUP BY 1, 2").all(t0, t1)) {
+    rows.push(['src', `${String(r.s).slice(0, 40)}|${r.name}`, Number(r.n)])
+  }
+  const google = {}, lcp = [], ttfb = []
+  for (const e of db.prepare("SELECT name, props FROM events WHERE at >= ? AND at < ? AND name IN ('google_call', 'web_vital')").all(t0, t1)) {
+    const pr = parse(e.props) ?? {}
+    if (e.name === 'google_call') { const k = String(pr.sku ?? '?').slice(0, 30); google[k] = (google[k] ?? 0) + 1 }
+    else { if (Number.isFinite(pr.lcp)) lcp.push(pr.lcp); if (Number.isFinite(pr.ttfb)) ttfb.push(pr.ttfb) }
+  }
+  for (const [k, n] of Object.entries(google)) rows.push(['google', k, n])
+  if (lcp.length) rows.push(['lcp_p75', '', p75(lcp)])
+  if (ttfb.length) rows.push(['ttfb_p75', '', p75(ttfb)])
+  let fbN = 0, fbSum = 0
+  for (const f of db.prepare('SELECT data FROM feedback WHERE at >= ? AND at < ?').all(t0, t1)) { const sc = Number(parse(f.data)?.score); if (sc > 0) { fbN++; fbSum += sc } }
+  if (fbN) rows.push(['fb_n', '', fbN], ['fb_sum', '', fbSum])
+  rows.push(['req', '', Number(db.prepare('SELECT COUNT(*) n FROM requests WHERE created_at >= ? AND created_at < ?').get(t0, t1).n)])
+  rows.push(['decided', '', Number(db.prepare('SELECT COUNT(*) n FROM requests WHERE decided_at >= ? AND decided_at < ?').get(t0, t1).n)])
+  rows.push(['votes', '', Number(db.prepare('SELECT COUNT(*) n FROM votes WHERE at >= ? AND at < ?').get(t0, t1).n)])
+  return rows
+}
+
+function saveDay(day) {
+  const rows = computeDay(day)
+  const ins = db.prepare('INSERT OR REPLACE INTO metrics_daily (day, metric, dim, value) VALUES (?, ?, ?, ?)')
+  db.exec('BEGIN')
+  try {
+    db.prepare('DELETE FROM metrics_daily WHERE day = ?').run(day)
+    for (const [m, d, v] of rows) ins.run(day, m, d, v)
+    ins.run(day, '_done', '', Date.now())
+    db.exec('COMMIT')
+  } catch (e) { db.exec('ROLLBACK'); throw e }
+}
+
+/** chamado pelo tick: agrega até 7 dias que faltam (do mais antigo pro mais novo) e apaga eventos com mais de 180 dias */
+export function painelDaily(now = Date.now()) {
+  const yesterday = dayOf(now - DAY), floor = dayOf(now - KEEP_DAYS * DAY)
+  const first = db.prepare('SELECT MIN(at) a FROM events').get()?.a
+  if (first == null) return { done: 0 }
+  const done = new Set(db.prepare("SELECT day FROM metrics_daily WHERE metric = '_done' AND day >= ?").all(dayOf(Number(first))).map((r) => r.day))
+  let day = dayOf(Number(first)), n = 0, missing = 0
+  while (day <= yesterday && n < 7) {
+    if (!done.has(day)) { saveDay(day); n++; done.add(day) }
+    day = nextDay(day)
+  }
+  for (let d = dayOf(Number(first)); d < floor; d = nextDay(d)) if (!done.has(d)) { missing++; break }
+  // só apaga eventos brutos de dias já agregados (D3: brutos 180 dias, agregados para sempre)
+  const purged = missing ? 0 : Number(db.prepare('DELETE FROM events WHERE at < ?').run(dayStart(floor)).changes ?? 0)
+  return { done: n, purged }
+}
+
+const PAINEL_SERIES = ['dau', 'new', 'req', 'votes', 'decided', 'fb_n', 'fb_sum', 'lcp_p75', 'ttfb_p75']
+const PAINEL_EVENTS = ['app_open', 'onboarding_done', 'request_created', 'results_viewed', 'share_sent', 'vote_cast', 'decided', 'review_saved', 'cta_new_request', 'lead_submitted', 'client_error', 'request_curated', 'request_uncurated', 'community_place', 'event_group_created']
+const RE_DAY = /^\d{4}-\d{2}-\d{2}$/
+
+/** GET /api/painel?from=AAAA-MM-DD&to=AAAA-MM-DD (dias do Brasil, inclusivos; padrão: últimos 30 dias) */
+export function painel(query, now = Date.now()) {
+  const today = dayOf(now)
+  let to = RE_DAY.test(query.get('to') ?? '') ? query.get('to') : today
+  if (to > today) to = today
+  let from = RE_DAY.test(query.get('from') ?? '') ? query.get('from') : dayOf(dayStart(to) - 29 * DAY)
+  if (from > to) from = to
+  if (dayStart(to) - dayStart(from) > 1100 * DAY) from = dayOf(dayStart(to) - 1100 * DAY)
+  const days = []
+  for (let d = from; d <= to; d = nextDay(d)) days.push(d)
+  const len = days.length, prevTo = dayOf(dayStart(from) - DAY), prevFrom = dayOf(dayStart(from) - len * DAY)
+
+  // série diária: agregados guardados + os dias recentes que ainda não fecharam, calculados agora
+  const byDay = new Map()
+  for (const r of db.prepare('SELECT day, metric, dim, value FROM metrics_daily WHERE day >= ? AND day <= ?').all(prevFrom, to)) {
+    const m = byDay.get(r.day) ?? byDay.set(r.day, { _done: false, rows: [] }).get(r.day)
+    if (r.metric === '_done') m._done = true
+    else m.rows.push([r.metric, r.dim, Number(r.value)])
+  }
+  const liveFrom = dayOf(now - 2 * DAY)
+  for (let d = prevFrom; d <= to; d = nextDay(d)) if (d >= liveFrom && !byDay.get(d)?._done) byDay.set(d, { _done: false, rows: computeDay(d) })
+  const val = (d, metric, dim = '') => byDay.get(d)?.rows.find((r) => r[0] === metric && r[1] === dim)?.[2] ?? 0
+  const series = {}
+  for (const k of PAINEL_SERIES) series[k] = days.map((d) => val(d, k))
+  for (const e of PAINEL_EVENTS) series[e] = days.map((d) => val(d, 'ev', e))
+  const sum = (list, metric, dim = '') => list.reduce((a, d) => a + val(d, metric, dim), 0)
+  const prevDays = []
+  for (let d = prevFrom; d <= prevTo; d = nextDay(d)) prevDays.push(d)
+  const seriesPrev = {}
+  for (const k of ['dau', 'req', 'votes', 'decided']) seriesPrev[k] = prevDays.map((d) => val(d, k))
+  seriesPrev.client_error = prevDays.map((d) => val(d, 'ev', 'client_error'))
+
+  // números do período e do período anterior, para comparar
+  const t0 = dayStart(from), t1 = dayStart(to) + DAY, pt0 = dayStart(prevFrom)
+  const dist = distinctBy(t0, t1), prevDist = distinctBy(pt0, t0)
+  const avgOf = (list, k) => { const xs = list.map((d) => val(d, k)).filter((x) => x > 0); return xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : null }
+  const kpis = (list, dd) => ({
+    ativos: dd.app_open ?? 0, novos: sum(list, 'new'), pedidos: sum(list, 'req'), votos: sum(list, 'votes'), fechados: sum(list, 'decided'),
+    avaliacoes: sum(list, 'ev', 'review_saved'), nota: sum(list, 'fb_n') ? Math.round((sum(list, 'fb_sum') / sum(list, 'fb_n')) * 10) / 10 : null,
+    erros: sum(list, 'ev', 'client_error'), lcp: avgOf(list, 'lcp_p75'),
+  })
+
+  // metas de docs/produto/metricas.md, no período
+  const ev = (e) => sum(days, 'ev', e)
+  const ratio = (a, b) => (b ? Math.round((a / b) * 1000) / 1000 : null)
+  const weeks = Math.max(1, len / 7)
+  const ctaDev = dist.cta_new_request ?? 0
+  const voters = Number(db.prepare('SELECT COUNT(*) n FROM (SELECT DISTINCT request_id, device FROM votes WHERE at >= ? AND at < ?) x').get(t0, t1).n)
+  const ctaToReq = ctaDev ? Number(db.prepare("SELECT COUNT(DISTINCT a.device) n FROM events a JOIN events b ON b.device = a.device AND b.name = 'request_created' AND b.at > a.at AND b.at < ? WHERE a.name = 'cta_new_request' AND a.at >= ? AND a.at < ?").get(t1, t0, t1).n) : 0
+  const metas = [
+    { key: 'pedidos_por_org', label: 'Pedidos por organizador por semana', value: ratio(ev('request_created'), (dist.request_created ?? 0) * weeks), target: 1, unit: 'x' },
+    { key: 'compartilha', label: 'Pedidos compartilhados', value: ratio(ev('share_sent'), ev('request_created')), target: 0.5, unit: '%' },
+    { key: 'votantes', label: 'Votantes por pedido compartilhado', value: ratio(voters, ev('share_sent')), target: 3, unit: 'x' },
+    { key: 'fecha', label: 'Votações que fecham', value: ratio(ev('decided'), ev('share_sent')), target: 0.4, unit: '%' },
+    { key: 'vira_org', label: 'Votante que vira organizador', value: ratio(ctaToReq, ctaDev), target: 0.1, unit: '%' },
+    { key: 'avalia', label: 'Foi e avaliou', value: ratio(ev('review_saved'), ev('decided')), target: 0.3, unit: '%' },
+    { key: 'reserva', label: 'Interesse em reserva', value: ratio(ev('lead_submitted'), ev('results_viewed')), target: 0.05, unit: '%' },
+  ]
+
+  // origem (aparelhos distintos por dia somados; quem volta em dias diferentes conta de novo)
+  const origem = {}
+  for (const d of days) for (const r of byDay.get(d)?.rows ?? []) {
+    if (r[0] !== 'src') continue
+    const [src, name] = r[1].split('|')
+    ;(origem[src] ??= { src, app_open: 0, onboarding_done: 0, request_created: 0, vote_cast: 0 })[name] += r[2]
+  }
+
+  // retenção semanal: quem abriu o app pela primeira vez na semana X e voltou nas semanas X+1..X+4 (segunda a domingo)
+  const WEEK = 7 * DAY, wk = (at) => Math.floor((at - BRT + 3 * DAY) / WEEK), nowW = wk(now)
+  const firstW = new Map(), seen = new Map()
+  for (const r of db.prepare("SELECT device, MIN(at) f FROM events WHERE name = 'app_open' GROUP BY device").all()) {
+    const w = wk(Number(r.f)); if (w >= nowW - 8) firstW.set(r.device, w)
+  }
+  for (const r of db.prepare("SELECT DISTINCT device, (at + 248400000) / 604800000 w FROM events WHERE name = 'app_open' AND at >= ?").all((nowW - 8) * WEEK - 3 * DAY + BRT)) {
+    if (firstW.has(r.device)) (seen.get(r.device) ?? seen.set(r.device, new Set()).get(r.device)).add(Number(r.w))
+  }
+  const cohorts = new Map()
+  for (const [dev, w] of firstW) {
+    const c = cohorts.get(w) ?? cohorts.set(w, { n: 0, back: [0, 0, 0, 0] }).get(w)
+    c.n++
+    for (let k = 1; k <= 4; k++) if (seen.get(dev)?.has(w + k)) c.back[k - 1]++
+  }
+  const retencao = [...cohorts.entries()].sort((a, b) => a[0] - b[0]).map(([w, c]) => ({
+    semana: dayOf(w * WEEK - 3 * DAY + BRT), n: c.n,
+    voltou: c.back.map((b, i) => (w + i + 1 <= nowW ? Math.round((b / c.n) * 100) : null)),
+  }))
+
+  // um dia só: série por hora
+  let horas = null
+  if (len === 1) {
+    horas = Object.fromEntries(['app_open', 'request_created', 'vote_cast', 'decided'].map((e) => [e, Array(24).fill(0)]))
+    for (const r of db.prepare("SELECT CAST((at - ?) / 3600000 AS INTEGER) h, name, COUNT(*) n FROM events WHERE at >= ? AND at < ? AND name IN ('app_open', 'request_created', 'vote_cast', 'decided') GROUP BY 1, 2").all(t0, t0, t1)) {
+      const h = Number(r.h); if (h >= 0 && h < 24) horas[r.name][h] = Number(r.n)
+    }
+  }
+
+  const g = {}
+  for (const d of days) for (const r of byDay.get(d)?.rows ?? []) if (r[0] === 'google') g[r[1]] = (g[r[1]] ?? 0) + r[2]
+
+  return {
+    from, to, days, prev: { from: prevFrom, to: prevTo },
+    kpis: kpis(days, dist), kpisPrev: kpis(prevDays, prevDist),
+    series, seriesPrev, horas,
+    funil: FUNNEL_STEPS.map(([label, name]) => ({ label, name, n: dist[name] ?? 0 })),
+    metas, origem: Object.values(origem).sort((a, b) => b.app_open - a.app_open).slice(0, 12), retencao,
+    google: { periodo: g, uso: googleUsage() },
+    curadoria: { curados: ev('request_curated'), semCuradoria: ev('request_uncurated'), lugaresDaComunidade: ev('community_place') },
+    // antes do corte de 180 dias só há agregados: aparelho distinto no período (ativos, funil, metas) fica incompleto
+    aproximado: from < dayOf(now - KEEP_DAYS * DAY),
+    geradoEm: now,
   }
 }
 
@@ -2101,6 +2297,10 @@ export function handleApi(method, path, req, body) {
   if (method === 'GET' && path === '/api/stats') {
     if (!isAdmin(req)) return bad('admin', 401)
     return ok(stats())
+  }
+  if (method === 'GET' && path === '/api/painel') {
+    if (!isAdmin(req)) return bad('admin', 401)
+    return ok(painel(new URL(req.url, 'http://x').searchParams))
   }
 
   return bad('not_found', 404)

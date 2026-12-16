@@ -408,6 +408,31 @@ export const pushFeedback = (f: Feedback) => call('POST', '/api/feedback', f)
 export const pushLead = (l: Lead & { placeName?: string }) => call('POST', '/api/leads', l)
 export const globalStats = () => call<GlobalStats>('GET', '/api/stats', undefined, { admin: true, timeout: 6000 })
 
+/** painel de produto (ADR 41): agregados por dia do Brasil; from/to no formato AAAA-MM-DD, inclusivos */
+export const painel = (from: string, to: string) =>
+  call<PainelData>('GET', `/api/painel?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, undefined, { admin: true, timeout: 12000 })
+
+export interface PainelKpis { ativos: number; novos: number; pedidos: number; votos: number; fechados: number; avaliacoes: number; nota: number | null; erros: number; lcp: number | null }
+export interface PainelData {
+  from: string
+  to: string
+  days: string[]
+  prev: { from: string; to: string }
+  kpis: PainelKpis
+  kpisPrev: PainelKpis
+  series: Record<string, number[]>
+  seriesPrev: Record<string, number[]>
+  horas: Record<string, number[]> | null
+  funil: { label: string; name: string; n: number }[]
+  metas: { key: string; label: string; value: number | null; target: number; unit: '%' | 'x' }[]
+  origem: { src: string; app_open: number; onboarding_done: number; request_created: number; vote_cast: number }[]
+  retencao: { semana: string; n: number; voltou: (number | null)[] }[]
+  google: { periodo: Record<string, number>; uso: { month: string; skus: Record<string, { used: number; cap: number; free?: number }> } }
+  curadoria: { curados: number; semCuradoria: number; lugaresDaComunidade: number }
+  aproximado: boolean
+  geradoEm: number
+}
+
 export interface GlobalStats {
   counts: Record<string, number>
   total: number

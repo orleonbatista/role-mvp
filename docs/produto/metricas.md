@@ -44,6 +44,15 @@ Os dois primeiros aparecem em `/testes`, em cards próprios.
   - `event_invite_viewed`, `event_group_created`, `creator_page_viewed`;
   - `divulgar_viewed`, `event_submitted`, `submission_reviewed`.
 - **Qualidade:** `feedback_sent` (nota de 1 a 5 + texto).
+- **Saúde do app (painel, ADR 41):**
+  - `client_error` (`kind`: `erro` ou `promessa`, `msg` curta sem URL, e-mail ou números longos; até 5 por sessão);
+  - `web_vital` (`lcp`, `ttfb`, `dcl` em ms; 1 por sessão).
+
+## Onde ver
+- **/painel** (só admin): período (hoje, 7 dias, 30 dias, mês, ano ou intervalo), comparação com o período anterior,
+  atualização automática e modo TV (`/painel?tv=1`). Detalhes em `docs/operacao/painel.md`.
+- **/testes**: contadores brutos, fila da curadoria e exportação.
+- Os eventos brutos ficam 180 dias; os agregados por dia (`metrics_daily`) ficam para sempre.
 
 ## O que observar no teste com amigos (metas sugeridas para 2 a 4 semanas)
 
