@@ -10,11 +10,11 @@
     "test:smoke": "node test/smoke.mjs"
   },
   "dependencies": {
-    "@aws-sdk/client-dynamodb": "^3.1189.0",
-    "@aws-sdk/client-lambda": "^3.1186.0",
-    "@aws-sdk/client-s3": "^3.1186.0",
-    "@aws-sdk/client-ssm": "^3.1186.0",
-    "@aws-sdk/rds-signer": "^3.1186.0",
+    "@aws-sdk/client-dynamodb": "^3.1193.0",
+    "@aws-sdk/client-lambda": "^3.1193.0",
+    "@aws-sdk/client-s3": "^3.1193.0",
+    "@aws-sdk/client-ssm": "^3.1193.0",
+    "@aws-sdk/rds-signer": "^3.1193.0",
     "pg": "^8.13.0"
   },
   "devDependencies": {
